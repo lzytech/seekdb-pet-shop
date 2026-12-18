@@ -1,0 +1,6 @@
+flask>=3.0
+pymysql>=1.1
+cryptography>=42
+sentence-transformers>=3.0
+torch>=2.2
+pyseekdb==1.4.0.post1

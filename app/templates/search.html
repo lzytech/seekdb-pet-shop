@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block title %}智能检索{% endblock %}
+{% block body %}
+<h1>SeekDB 智能检索 / 问答</h1>
+<p class="muted">同一条 SQL 内完成：HNSW 向量召回（语义）+ BM25 全文召回（关键词）+ 结构化过滤（状态/品类/价格），
+两路结果按主键合并后输出可解释的混合分数。</p>
+
+<div class="card">
+  <form method="post">
+    <div class="row">
+      <select name="target">
+        <option value="pet" {% if target=='pet' %}selected{% endif %}>检索宠物</option>
+        <option value="goods" {% if target=='goods' %}selected{% endif %}>检索商品</option>
+      </select>
+      <input name="keyword" placeholder="关键词检索，例：不掉毛的小型犬" value="{{ keyword }}" style="width:280px">
+      <button class="ghost" type="submit">混合检索</button>
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <input name="question" placeholder="自然语言提问（生成带出处的答案），例：我想找一只适合新手养、性格温顺的猫" value="{{ question }}" style="width:460px">
+      <select name="species">
+        <option value="">物种不限</option>
+        <option value="犬">犬</option><option value="猫">猫</option>
+      </select>
+      <select name="category">
+        <option value="">品类不限</option>
+        {% for c in ['主粮','零食','玩具','用品','药品'] %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+      </select>
+      <input name="max_price" placeholder="预算上限" value="{{ filters.max_price or '' }}" style="width:110px">
+      <button type="submit">智能问答</button>
+    </div>
+  </form>
+</div>
+
+{% if result %}
+  {% if result.answer %}
+  <div class="card">
+    <h1 style="font-size:16px;">智能问答结果</h1>
+    <pre class="answer">{{ result.answer }}</pre>
+    <p class="muted">数据来源：{{ result.sources|length }} 条业务记录
+      {% for s in result.sources[:6] %}<span class="tag">{{ s.table }}#{{ s.id }} {{ s.name }}</span>{% endfor %}
+    </p>
+  </div>
+  {% endif %}
+
+  {% if result.rows %}
+  <table>
+    <tr><th>编号</th><th>名称</th><th>关键属性</th><th>价格</th><th>混合分</th><th>向量距离</th><th>BM25</th></tr>
+    {% for r in result.rows %}
+    <tr>
+      <td>{{ r.id }}</td>
+      <td>{{ r.name }}</td>
+      <td>
+        {% if target == 'pet' %}{{ r.species }} · {{ r.breed }} · {{ r.status }}
+        {% else %}{{ r.category }} · 库存 {{ r.stock }}{% endif %}
+      </td>
+      <td>{{ r.price }}</td>
+      <td class="score">{{ r.hybrid_score }}</td>
+      <td class="muted">{{ r.vector_dist if r.vector_dist is not none else '—' }}</td>
+      <td class="muted">{{ r.bm25_score if r.bm25_score is not none else '—' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">没有匹配结果</p>
+  {% endif %}
+{% endif %}
+{% endblock %}

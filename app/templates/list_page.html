@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block body %}
+<h1>{{ title }}</h1>
+
+{% if table == 'pet' %}
+<form class="row" method="get" style="margin-bottom:12px;">
+  <input name="keyword" placeholder="名称/品种模糊查询" value="{{ request.args.get('keyword','') }}">
+  <select name="species">
+    <option value="">全部物种</option>
+    <option value="犬">犬</option><option value="猫">猫</option><option value="其他">其他</option>
+  </select>
+  <select name="status">
+    <option value="">全部状态</option>
+    <option value="在售">在售</option><option value="已预订">已预订</option><option value="已售出">已售出</option>
+  </select>
+  <button class="ghost" type="submit">查询</button>
+  {% if user.role == 'admin' %}<a class="btn" href="{{ url_for('pet_new') }}">+ 录入宠物</a>{% endif %}
+  <a class="btn ghost" href="{{ url_for('search') }}?target=pet">语义检索</a>
+</form>
+{% elif table == 'goods' %}
+<form class="row" method="get" style="margin-bottom:12px;">
+  <input name="keyword" placeholder="商品名称" value="{{ request.args.get('keyword','') }}">
+  <select name="category">
+    <option value="">全部品类</option>
+    {% for c in ['主粮','零食','玩具','用品','药品'] %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+  </select>
+  <button class="ghost" type="submit">查询</button>
+  {% if user.role == 'admin' %}<a class="btn" href="{{ url_for('goods_new') }}">+ 新增商品</a>{% endif %}
+  <a class="btn ghost" href="{{ url_for('search') }}?target=goods">语义检索</a>
+</form>
+{% elif table == 'customer' %}
+<div class="row" style="margin-bottom:12px;">
+  <a class="btn" href="{{ url_for('customer_new') }}">+ 登记客户</a>
+  <span class="muted">店员账号读取的是脱敏视图 v_customer_public，手机号中间四位被隐藏</span>
+</div>
+{% elif table == 'appointment' %}
+<div class="row" style="margin-bottom:12px;">
+  <a class="btn" href="{{ url_for('appointment_new') }}">+ 创建预约</a>
+</div>
+{% elif table == 'order' %}
+<div class="row" style="margin-bottom:12px;">
+  <a class="btn" href="{{ url_for('order_new') }}">+ 新建订单</a>
+</div>
+{% endif %}
+
+<table>
+  <tr>
+    {% for key, label in columns %}<th>{{ label }}</th>{% endfor %}
+    {% if table in ['pet','goods','customer','order'] %}<th>操作</th>{% endif %}
+  </tr>
+  {% for r in rows %}
+  <tr>
+    {% for key, label in columns %}<td>{{ r[key] if r[key] is not none else '-' }}</td>{% endfor %}
+    {% if table == 'pet' %}
+    <td>
+      <form class="inline" method="post" action="{{ url_for('pet_status', pid=r.pet_id) }}">
+        <select name="status" onchange="this.form.submit()">
+          {% for s in ['在售','已预订','已售出'] %}
+          <option value="{{ s }}" {% if r.status == s %}selected{% endif %}>{{ s }}</option>
+          {% endfor %}
+        </select>
+      </form>
+      {% if user.role == 'admin' %}
+      <form class="inline" method="post" action="{{ url_for('pet_delete', pid=r.pet_id) }}"
+            onsubmit="return confirm('确认删除该宠物？')">
+        <button class="danger" type="submit">删除</button>
+      </form>
+      {% endif %}
+    </td>
+    {% elif table == 'goods' %}
+    <td>
+      {% if user.role == 'admin' %}
+      <form class="inline" method="post" action="{{ url_for('goods_delete', gid=r.goods_id) }}"
+            onsubmit="return confirm('确认删除该商品？')">
+        <button class="danger" type="submit">删除</button>
+      </form>
+      {% else %}<span class="muted">无删除权限</span>{% endif %}
+    </td>
+    {% elif table == 'customer' %}
+    <td>
+      {% if user.role == 'admin' %}
+      <form class="inline" method="post" action="{{ url_for('customer_delete', cid=r.customer_id) }}"
+            onsubmit="return confirm('确认删除该客户？')">
+        <button class="danger" type="submit">删除</button>
+      </form>
+      {% else %}<span class="muted">无删除权限</span>{% endif %}
+    </td>
+    {% elif table == 'order' %}
+    <td>
+      <a class="btn ghost" href="{{ url_for('order_detail', oid=r.order_id) }}">明细</a>
+      {% if r.status == '待支付' %}
+      <form class="inline" method="post" action="{{ url_for('order_pay', oid=r.order_id) }}">
+        <button type="submit">收款</button>
+      </form>
+      {% endif %}
+    </td>
+    {% endif %}
+  </tr>
+  {% endfor %}
+</table>
+{% if not rows %}<p class="muted">暂无数据</p>{% endif %}
+{% endblock %}

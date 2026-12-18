@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}订单 {{ head.order_id }}{% endblock %}
+{% block body %}
+<h1>订单 #{{ head.order_id }} <span class="tag">{{ head.status }}</span></h1>
+<div class="card">
+  <p>客户：{{ head.customer_name }}　　开单店员：{{ head.staff_name }}　　下单时间：{{ head.created_at }}</p>
+  <table>
+    <tr><th>商品编号</th><th>商品</th><th>数量</th><th>单价</th><th>小计</th></tr>
+    {% for i in items %}
+    <tr><td>{{ i.goods_id }}</td><td>{{ i.name }}</td><td>{{ i.qty }}</td>
+        <td>{{ i.unit_price }}</td><td>{{ i.subtotal }}</td></tr>
+    {% endfor %}
+  </table>
+  <p style="text-align:right;font-size:15px;">合计：<b>{{ head.total_amount }}</b> 元</p>
+  {% if head.status == '待支付' %}
+  <form method="post" action="{{ url_for('order_pay', oid=head.order_id) }}">
+    <button type="submit">确认收款</button>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}

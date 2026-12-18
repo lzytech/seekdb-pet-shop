@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}新建订单{% endblock %}
+{% block body %}
+<h1>新建订单（事务演示：主表 + 明细 + 扣库存，任一失败整体回滚）</h1>
+<div class="card" style="max-width:760px;">
+  <form method="post">
+    <p><label>客户编号<br><input name="customer_id" type="number" required style="width:100%"></label></p>
+    <table>
+      <tr><th>商品编号</th><th>名称</th><th>单价</th><th>库存</th><th>数量</th></tr>
+      {% for g in goods %}
+      <tr>
+        <td>{{ g.goods_id }}<input type="hidden" name="goods_id" value="{{ g.goods_id }}"></td>
+        <td>{{ g.name }}</td>
+        <td>{{ g.price }}</td>
+        <td>{{ g.stock }}</td>
+        <td><input name="qty" type="number" min="0" value="0" style="width:80px"></td>
+      </tr>
+      {% endfor %}
+    </table>
+    <p><button type="submit">提交订单</button></p>
+  </form>
+</div>
+{% endblock %}

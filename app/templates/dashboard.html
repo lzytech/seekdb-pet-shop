@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}经营概览{% endblock %}
+{% block body %}
+<h1>经营概览</h1>
+<div class="grid">
+  <div class="kpi">在售宠物<b>{{ stat.pets_on_sale }}</b></div>
+  <div class="kpi">在售商品<b>{{ stat.goods_kinds }}</b></div>
+  <div class="kpi">客户数<b>{{ stat.customers }}</b></div>
+  <div class="kpi">今日预约<b>{{ stat.appts_today }}</b></div>
+  <div class="kpi">已支付销售额<b>{{ '%.2f'|format(stat.sales_total) }}</b></div>
+</div>
+
+<div class="card" style="margin-top:16px;">
+  <h1 style="font-size:16px;">各品类已支付销售额（聚合统计）</h1>
+  <table>
+    <tr><th>品类</th><th>销量</th><th>销售额</th></tr>
+    {% for r in stat.sales_by_category %}
+    <tr><td>{{ r.category }}</td><td>{{ r.qty }}</td><td>{{ r.amount }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h1 style="font-size:16px;">消费 TOP 客户</h1>
+  <table>
+    <tr><th>客户</th><th>等级</th><th>订单数</th><th>消费金额</th></tr>
+    {% for r in stat.top_customers %}
+    <tr><td>{{ r.name }}</td><td>{{ r.level }}</td><td>{{ r.orders }}</td><td>{{ r.amount }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+
+<div class="card">
+  <h1 style="font-size:16px;">库存预警（低于 30）</h1>
+  <table>
+    <tr><th>商品</th><th>剩余库存</th></tr>
+    {% for r in stat.low_stock %}
+    <tr><td>{{ r.name }}</td><td>{{ r.stock }}</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

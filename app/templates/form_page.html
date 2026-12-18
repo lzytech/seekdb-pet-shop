@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block body %}
+<h1>{{ title }}</h1>
+<div class="card" style="max-width:620px;">
+  <form method="post">
+    {% for name, label, kind in fields %}
+    <p><label>{{ label }}<br>
+      {% if kind == 'textarea' %}
+      <textarea name="{{ name }}"></textarea>
+      {% else %}
+      <input name="{{ name }}" type="{{ kind }}" style="width:100%"
+             {% if kind == 'number' %}step="any"{% endif %} required>
+      {% endif %}
+    </label></p>
+    {% endfor %}
+    <button type="submit">提交</button>
+    <a class="btn ghost" href="javascript:history.back()">返回</a>
+  </form>
+</div>
+{% endblock %}
