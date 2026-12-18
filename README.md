@@ -216,7 +216,12 @@ bash scripts/run.sh tests/test_web.py
 
 ---
 
-## 8. 实机踩坑记录（写进报告更有说服力）
+## 8. 演示截图与运行证据
+
+`docs/screenshots/`：经营概览、宠物档案、混合检索结果、智能问答、店员客户脱敏、订单明细
+`docs/evidence/`：`lab0_output.txt`（实验0 环境检查 + pyseekdb 基础操作）、`demo_queries_output.txt`（11 项演示）、`test_web_output.txt`（30 项测试，全部通过）
+
+## 9. 实机踩坑记录（写进报告更有说服力）
 
 1. **Docker Hub 直连超时**：改用 `docker.m.daocloud.io` 镜像源拉取 SeekDB 镜像。
 2. **WSL 缺 `python3.12-venv`**：`apt install python3.12-venv` 后重建 venv。
@@ -228,7 +233,7 @@ bash scripts/run.sh tests/test_web.py
 
 ---
 
-## 9. 参考资料
+## 10. 参考资料
 
 - SeekDB 官方仓库：<https://github.com/oceanbase/seekdb>
 - SeekDB 官网：<https://www.seekdb.ai/zh-CN>

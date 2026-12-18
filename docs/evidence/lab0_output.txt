@@ -1,0 +1,50 @@
+==================================================
+SeekDB 实验0：环境检查
+==================================================
+操作系统： Linux
+Python版本： 3.12.3 (main, Dec 15 2026, 18:28:39) [GCC 13.3.0]
+Python程序位置： /root/seekdb-labs/lab0/.venv/bin/python
+pyseekdb位置： /root/seekdb-labs/lab0/.venv/lib/python3.12/site-packages/pyseekdb/__init__.py
+==================================================
+环境检查完成
+
+① 准备数据库目录完成
+② 数据库 lab0 创建成功
+③ SeekDB Client 创建成功
+④ Collection 创建成功
+Collection 向量维度： 3
+Collection Embedding Function： None
+⑤ 教学数据准备完成
+apple 向量维度： 3
+⑥ 数据插入完成
+当前数据数量： 3
+
+⑦ 按 ID 查询 apple
+ID： ['apple']
+文本： ['苹果是一种水果。']
+元数据： [{'score': 95, 'category': 'fruit'}]
+
+⑧ 查询 category = fruit 的数据
+apple | 苹果是一种水果。 | {'score': 95, 'category': 'fruit'}
+banana | 香蕉是一种水果。 | {'score': 90, 'category': 'fruit'}
+
+⑨ 向量查询结果
+第 1 名： apple | 苹果是一种水果。 | distance = 0.0
+第 2 名： banana | 香蕉是一种水果。 | distance = 0.07071068720656838
+第 3 名： database | 数据库用于存储和管理数据。 | distance = 1.4142135623730951
+
+⑩ 修改 apple 后
+{'ids': ['apple'], 'documents': ['苹果是一种水果。'], 'metadatas': [{'color': 'red', 'score': 100, 'category': 'fruit'}]}
+
+⑪ 插入 orange 后
+当前数据数量： 4
+
+⑫ 删除 database 后
+当前数据数量： 3
+
+⑬ 最终剩余数据
+apple | 苹果是一种水果。 | {'color': 'red', 'score': 100, 'category': 'fruit'}
+banana | 香蕉是一种水果。 | {'score': 90, 'category': 'fruit'}
+orange | 橙子是一种水果。 | {'score': 88, 'category': 'fruit'}
+
+实验0执行完成。
