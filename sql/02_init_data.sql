@@ -7,9 +7,9 @@
 USE pet_shop;
 
 INSERT INTO staff_user (username, password_hash, real_name, role, phone) VALUES
-('admin',  'pbkdf2_sha256$7e70370c7bb9ae5b$57b472ed0becc0bf5a55130241852da8ab8cdba81d489b1750e25027e0b5bc94', '张店长', 'admin', '13900000001'),
-('staff01','pbkdf2_sha256$65c4c715da07763e$0951b63d008a73c9c49b0e539830d926697f8faa3c20f81fa26cbe08bc12b95c', '李店员', 'staff', '13900000002'),
-('staff02','pbkdf2_sha256$65c4c715da07763e$0951b63d008a73c9c49b0e539830d926697f8faa3c20f81fa26cbe08bc12b95c', '王店员', 'staff', '13900000003');
+('admin',  'pbkdf2_sha256$120000$7e70370c7bb9ae5b$57b472ed0becc0bf5a55130241852da8ab8cdba81d489b1750e25027e0b5bc94', '张店长', 'admin', '13900000001'),
+('staff01','pbkdf2_sha256$120000$65c4c715da07763e$0951b63d008a73c9c49b0e539830d926697f8faa3c20f81fa26cbe08bc12b95c', '李店员', 'staff', '13900000002'),
+('staff02','pbkdf2_sha256$120000$65c4c715da07763e$0951b63d008a73c9c49b0e539830d926697f8faa3c20f81fa26cbe08bc12b95c', '王店员', 'staff', '13900000003');
 
 INSERT INTO customer (name, phone, level, points, owner_staff_id) VALUES
 ('陈小雨', '13812345678', '金卡', 1200, 2),
