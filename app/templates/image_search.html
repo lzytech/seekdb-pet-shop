@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}以图搜宠物{% endblock %}
+{% block body %}
+<h1>以图搜宠物（SeekDB 图像向量检索）</h1>
+
+<div class="card">
+  <form method="post" enctype="multipart/form-data">
+    <div class="row">
+      <div>
+        <label class="muted">上传一张猫/狗照片</label><br>
+        <input type="file" name="image" accept="image/*" required>
+      </div>
+      <div>
+        <label class="muted">物种</label><br>
+        <select name="species">
+          <option value="">不限</option>
+          <option value="犬" {% if filters.species=='犬' %}selected{% endif %}>犬</option>
+          <option value="猫" {% if filters.species=='猫' %}selected{% endif %}>猫</option>
+          <option value="其他" {% if filters.species=='其他' %}selected{% endif %}>其他</option>
+        </select>
+      </div>
+      <div>
+        <label class="muted">状态</label><br>
+        <select name="status">
+          <option value="">不限</option>
+          <option value="在售" {% if filters.status=='在售' %}selected{% endif %}>在售</option>
+          <option value="已预订" {% if filters.status=='已预订' %}selected{% endif %}>已预订</option>
+          <option value="已售出" {% if filters.status=='已售出' %}selected{% endif %}>已售出</option>
+        </select>
+      </div>
+      <div>
+        <label class="muted">预算上限（元）</label><br>
+        <input name="max_price" type="number" step="0.01" style="width:120px"
+               value="{{ filters.max_price or '' }}" placeholder="不限">
+      </div>
+      <div><button type="submit">搜索相似宠物</button></div>
+    </div>
+  </form>
+  <p class="muted">图片经 CLIP ViT-B/32 编码为 512 维向量，在 SeekDB 的 pet_image 表上做 HNSW 近似检索（L2 距离），
+    结果直接关联宠物档案的名称、品种、价格与在售状态。</p>
+</div>
+
+{% if err %}<div class="flash error">{{ err }}</div>{% endif %}
+
+{% if preview %}
+<div class="card">
+  <div class="row" style="align-items:center">
+    <img src="{{ preview }}" alt="上传的图片" style="height:120px;border-radius:8px;border:1px solid #e6e9ee">
+    <div>
+      <div><b>检索用图</b></div>
+      <div class="muted">已提取图像特征（512 维），下方为库内最相似的宠物</div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+{% if rows is not none %}
+  {% if rows %}
+  <h1 style="font-size:16px">相似宠物 Top {{ rows|length }}</h1>
+  <table>
+    <tr><th>相似度</th><th>门店图片</th><th>编号</th><th>名称</th><th>物种</th><th>品种</th>
+        <th>月龄</th><th>价格</th><th>状态</th><th>图像距离</th></tr>
+    {% for r in rows %}
+    <tr>
+      <td class="score">{{ '%.4f' % r.similarity }}</td>
+      <td><img src="{{ url_for('media_pets', fn=r.file_name) }}"
+               alt="{{ r.name }}" style="height:64px;border-radius:6px"></td>
+      <td>{{ r.pet_id }}</td>
+      <td><b>{{ r.name }}</b></td>
+      <td>{{ r.species }}</td>
+      <td>{{ r.breed }}</td>
+      <td>{{ r.age_month }}</td>
+      <td>{{ '%.2f' % r.price }}</td>
+      <td>{{ r.status }}</td>
+      <td class="muted">{{ '%.4f' % r.image_dist }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <div class="card">库里没有满足筛选条件的相似宠物，请放宽物种/状态/预算条件，或换一张更清晰的正面照片。</div>
+  {% endif %}
+{% endif %}
+{% endblock %}

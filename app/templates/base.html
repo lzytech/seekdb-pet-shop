@@ -52,6 +52,7 @@
     <a href="{{ url_for('appointments') }}">预约</a>
     <a href="{{ url_for('orders') }}">订单</a>
     <a href="{{ url_for('search') }}">智能检索</a>
+    <a href="{{ url_for('image_search_page') }}">以图搜宠物</a>
   </nav>
   <span class="who">{{ user.real_name }} · {{ role_names[user.role] }} · <a href="{{ url_for('logout') }}" style="color:#c9d6e4">退出</a></span>
   {% endif %}

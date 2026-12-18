@@ -2,13 +2,16 @@
 
 所有写操作都在服务端做校验；前端隐藏按钮仅为体验优化，不是安全边界。
 """
+import os
+
 import pymysql
 
 from . import db
+from .config import IMAGE_TOP_K
 from .db import DbPermissionError
 from .embedding import embed_text, to_sql_vector
 from .security import PermissionDenied, require, verify_password
-from .search import hybrid_search
+from .search import hybrid_search, image_search
 
 
 # ----------------------------- 异常定义 -----------------------------
@@ -611,3 +614,61 @@ def smart_answer(user, question, target="pet"):
     sources = [{"id": r["id"], "name": r["name"], "table": "pet" if target == "pet" else "goods"}
                for r in rows]
     return {"answer": answer, "rows": rows, "sources": sources}
+
+
+# ----------------------------- 以图搜宠物（图像检索） -----------------------------
+def search_pet_by_image(user, image_path, filters=None):
+    """上传一张猫/狗照片 → CLIP 编码 → SeekDB 向量检索 → 带出宠物业务信息。
+
+    对应实验 2 的图像搜索，但检索结果关联的是本系统真实业务表（pet / pet_image），
+    而不是孤立的图片 Top-K 列表。
+    """
+    require(user, "search:use")
+    from .clip import check_image_file, embed_image
+
+    ok, info = check_image_file(image_path)
+    if not ok:
+        raise ValidationError(info)
+
+    filters = filters or {}
+    try:
+        vec = embed_image(image_path)
+    except Exception as e:
+        raise AppError(f"图像特征提取失败：{e}")
+
+    max_price = None
+    if filters.get("max_price"):
+        max_price = _decimal(filters["max_price"], "预算上限", minimum=0.0)
+
+    status = filters.get("status") or None
+    species = filters.get("species") or None
+    if status and status not in ("在售", "已预订", "已售出"):
+        raise ValidationError("状态筛选值非法")
+    if species and species not in ("犬", "猫", "其他"):
+        raise ValidationError("物种筛选值非法")
+
+    try:
+        rows = image_search(user["role"], vec, topk=IMAGE_TOP_K,
+                            species=species, status=status, max_price=max_price)
+    except Exception as e:
+        if "1210" in str(e) or "Invalid argument" in str(e):
+            raise AppError("图片向量库为空（尚未写入图片特征）：请先执行 scripts/embed_images.py 同步门店宠物图片向量")
+        raise _translate_db_error(e)
+
+    # 同一只宠物可能有多张图片命中，按 pet_id 聚合，保留最相似的一张
+    merged, seen = [], set()
+    for r in rows:
+        if r["pet_id"] in seen:
+            continue
+        seen.add(r["pet_id"])
+        merged.append(r)
+
+    try:
+        db.execute(user["role"],
+                   "INSERT INTO search_log(user_id, target, query_text, result_count) VALUES(%s,%s,%s,%s)",
+                   (user["user_id"], "pet", f"[以图搜图]{os.path.basename(image_path)[:200]}", len(merged)))
+    except Exception:
+        pass
+    return merged
+
+

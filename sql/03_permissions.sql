@@ -16,6 +16,7 @@ GRANT SELECT ON pet_shop.appointment TO 'pet_staff'@'%';
 GRANT SELECT ON pet_shop.orders      TO 'pet_staff'@'%';
 GRANT SELECT ON pet_shop.order_item  TO 'pet_staff'@'%';
 GRANT SELECT ON pet_shop.v_customer_public TO 'pet_staff'@'%';
+GRANT SELECT ON pet_shop.pet_image   TO 'pet_staff'@'%';   -- 图像检索要读图片向量
 
 -- 客户私有字段：店员只能读非隐私列，手机号只能通过脱敏视图看
 GRANT SELECT (customer_id, name, level, points, owner_staff_id) ON pet_shop.customer TO 'pet_staff'@'%';

@@ -1,5 +1,5 @@
 """SeekDB 混合检索：向量（HNSW, L2）+ 全文（BM25, ngram）+ 结构化过滤，一条 SQL 完成。"""
-from .config import FTS_TOP_K, VEC_TOP_K, W_FTS, W_VECTOR
+from .config import FTS_TOP_K, IMAGE_TOP_K, VEC_TOP_K, W_FTS, W_VECTOR
 from .db import query
 from .embedding import embed_text, to_sql_vector
 
@@ -121,3 +121,43 @@ def _bm25_only(role, target, keyword, topk, status, species, category, max_price
         """
     return query(role, sql, dict(kw=keyword, topk=topk, status=status,
                                  species=species, category=category, max_price=max_price))
+
+
+# ---------------------------------------------------------------
+# 以图搜宠物（实验 2 的图像检索落进业务库）
+#   t: 图片向量召回分支（pet_image.image_vec 的 HNSW 近似检索，先取 Top-K 张图片）
+#   外层: JOIN pet 业务表，带出名称/品种/价格/状态，同时做结构化筛选
+#   这样一个查询同时完成"找相似的图"和"看图对应的业务信息"
+#   ★ 注意：APPROXIMATE 排序不能出现在 JOIN 或 CTE 里，
+#     所以必须先用派生表（子查询）取候选，再 JOIN 业务表（实机踩坑）
+# ---------------------------------------------------------------
+IMAGE_SEARCH_SQL = """
+SELECT t.image_id, t.file_name, ROUND(t.dist, 6) AS image_dist,
+       ROUND(1 - LEAST(t.dist, 2) / 2, 6) AS similarity,
+       p.pet_id, p.name, p.species, p.breed, p.age_month, p.gender,
+       p.price, p.status, p.health_status
+FROM (
+    SELECT image_id, pet_id, file_name, L2_DISTANCE(image_vec, %(qv)s) AS dist
+    FROM pet_image
+    WHERE image_vec IS NOT NULL
+    ORDER BY L2_DISTANCE(image_vec, %(qv)s) APPROXIMATE
+    LIMIT %(kvec)s
+) t
+JOIN pet p ON p.pet_id = t.pet_id
+WHERE (%(species)s IS NULL OR p.species = %(species)s)
+  AND (%(status)s  IS NULL OR p.status  = %(status)s)
+  AND (%(max_price)s IS NULL OR p.price <= %(max_price)s)
+ORDER BY t.dist ASC
+LIMIT %(topk)s
+"""
+
+
+def image_search(role: str, vec, topk: int = IMAGE_TOP_K,
+                 species=None, status=None, max_price=None):
+    """以图搜宠物：vec 为 CLIP 图像向量（512 维，已归一化）。"""
+    rows = query(role, IMAGE_SEARCH_SQL, dict(
+        qv=to_sql_vector(vec), kvec=max(VEC_TOP_K, topk * 3), topk=topk,
+        species=species, status=status, max_price=max_price,
+    ))
+    return rows
+

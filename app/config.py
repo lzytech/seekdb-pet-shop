@@ -18,6 +18,11 @@ ACCOUNTS = {
 EMBED_MODEL = os.getenv("EMBED_MODEL", "BAAI/bge-small-zh-v1.5")
 EMBED_DIM = 512
 
+# ---------------- 图像检索（以图搜宠物，CLIP） ----------------
+CLIP_MODEL = os.getenv("CLIP_MODEL", "openai/clip-vit-base-patch32")
+CLIP_DIM = 512           # CLIP ViT-B/32 投影维度
+IMAGE_TOP_K = 30         # 以图搜图的候选数（先按图片召回，再按宠物去重）
+
 # ---------------- 混合检索参数 ----------------
 VEC_TOP_K = 30          # 向量召回候选数
 FTS_TOP_K = 30          # 全文召回候选数

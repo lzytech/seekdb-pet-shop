@@ -4,8 +4,10 @@
 账号： admin/admin123（店长）  staff01/staff123（店员）
 """
 import os
+import uuid
 
-from flask import (Flask, flash, redirect, render_template, request, session, url_for)
+from flask import (Flask, flash, redirect, render_template, request, send_from_directory,
+                   session, url_for)
 
 from . import services as svc
 from .config import ROLE_NAMES
@@ -13,6 +15,24 @@ from .security import PermissionDenied, require
 
 app = Flask(__name__)
 app.secret_key = os.getenv("APP_SECRET", "seekdb-pet-shop-demo-secret")
+
+# 门店宠物图片目录（相对仓库根）与顾客上传目录
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ASSETS_DIR = os.path.join(ROOT_DIR, "assets")
+UPLOAD_DIR = os.path.join(ASSETS_DIR, "uploads")
+os.makedirs(UPLOAD_DIR, exist_ok=True)
+ALLOWED_IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+
+
+@app.route("/media/pets/<path:fn>")
+def media_pets(fn):
+    return send_from_directory(os.path.join(ASSETS_DIR, "pets"), fn)
+
+
+@app.route("/media/uploads/<path:fn>")
+def media_uploads(fn):
+    return send_from_directory(UPLOAD_DIR, fn)
+
 
 
 # ----------------------------- 会话与异常 -----------------------------
@@ -303,6 +323,37 @@ def search():
             flash(str(e), "error")
     return render_template("search.html", target=target, keyword=keyword, question=question,
                            result=result, filters=filters)
+
+
+# ----------------------------- 以图搜宠物（实验 2 图像检索） -----------------------------
+@app.route("/image-search", methods=["GET", "POST"])
+@login_required
+def image_search_page():
+    rows, preview, err, filters = None, None, None, {}
+    filters = {
+        "species": request.values.get("species") or None,
+        "status": request.values.get("status") or None,
+        "max_price": request.values.get("max_price") or None,
+    }
+    if request.method == "POST":
+        f = request.files.get("image")
+        if not f or not f.filename:
+            err = "请选择一张宠物照片（JPG/PNG/WEBP）"
+        else:
+            ext = os.path.splitext(f.filename)[1].lower()
+            if ext not in ALLOWED_IMAGE_EXT:
+                err = f"不支持的图片格式：{ext or '未知'}，仅支持 JPG/PNG/WEBP"
+            else:
+                fn = f"{uuid.uuid4().hex[:12]}{ext}"
+                path = os.path.join(UPLOAD_DIR, fn)
+                f.save(path)
+                try:
+                    rows = svc.search_pet_by_image(current_user(), path, filters)
+                    preview = url_for("media_uploads", fn=fn)
+                except svc.AppError as e:
+                    err = str(e)
+    return render_template("image_search.html", rows=rows, preview=preview, err=err, filters=filters)
+
 
 
 if __name__ == "__main__":

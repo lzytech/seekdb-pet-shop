@@ -3,4 +3,6 @@ pymysql>=1.1
 cryptography>=42
 sentence-transformers>=3.0
 torch>=2.2
+transformers>=5.0          # CLIP（实验 2 图像检索）
+pillow>=10.0               # 图片解码与校验
 pyseekdb==1.4.0.post1

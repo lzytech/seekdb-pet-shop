@@ -17,7 +17,8 @@
 | Python | 3.12.3（venv） |
 | SeekDB 服务端 | seekdb-v1.4.0.0（Docker 镜像 `oceanbase/seekdb`，MySQL 协议端口 2881） |
 | pyseekdb | 1.4.0.post1（实验0 使用） |
-| Embedding | BAAI/bge-small-zh-v1.5（512 维，L2 归一化） |
+| Embedding（文本） | BAAI/bge-small-zh-v1.5（512 维，L2 归一化） |
+| Embedding（图像） | openai/clip-vit-base-patch32（CLIP ViT-B/32，512 维，transformers 5.27 + torch 2.16 CPU） |
 | Web | Flask + PyMySQL |
 
 ---
@@ -82,8 +83,12 @@ bash scripts/start_seekdb.sh                               # 启动并等待 SQL
 cd ~/seekdb-labs && mkdir -p pet-shop && cd pet-shop
 python3 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-export HF_ENDPOINT=https://hf-mirror.com     # 首次会下载 BGE 模型（约 95MB）
+export HF_ENDPOINT=https://hf-mirror.com     # 首次会下载 BGE（约 95MB）与 CLIP（约 600MB）
 ```
+
+> **不要安装 torchvision**：CPU 版 torch 与 torchvision 的 ABI 常常对不上（报
+> `operator torchvision::nms does not exist`），而 CLIP 的图片预处理只用 PIL，
+> 装上反而会让 `transformers` 导入失败。本项目刻意不依赖 torchvision。
 
 实验0（pyseekdb 嵌入式 API）单独一个环境：
 
@@ -98,8 +103,11 @@ python 00_check_env.py && python 01_seekdb_basics.py
 ```bash
 docker exec -i seekdb mysql -h127.0.0.1 -P2881 -uroot < sql/01_schema.sql
 docker exec -i seekdb mysql --default-character-set=utf8mb4 -h127.0.0.1 -P2881 -uroot < sql/02_init_data.sql
+docker exec -i seekdb mysql -h127.0.0.1 -P2881 -uroot pet_shop < sql/05_pet_image.sql
 docker exec -i seekdb mysql --force -h127.0.0.1 -P2881 -uroot < sql/03_permissions.sql
-python scripts/embed_sync.py          # 生成 12 只宠物 + 12 件商品的 512 维向量
+python scripts/embed_sync.py          # 生成 12 只宠物 + 12 件商品的 512 维文本向量
+python scripts/embed_images.py        # 生成 24 张门店宠物图片的 512 维 CLIP 向量
+# 或者一条命令全做完： bash scripts/reset_db.sh
 ```
 
 ### 3.5 启动系统
@@ -143,12 +151,14 @@ bash scripts/run.sh -m app.webapp     # 等价于 python -m app.webapp
 
 | 要求 | 实现 |
 |---|---|
+| **以图搜图（题目三核心，对应实验2）** | 上传猫/狗照片 → CLIP ViT-B/32 编码 512 维 → `pet_image.image_vec` HNSW 近似检索 → JOIN `pet` 带出品种/价格/在售状态，支持物种/状态/预算筛选。**12 张未入库照片实测 Top-1 命中 10/12、Top-3 命中 12/12** |
 | 语义检索（结合实验1 的文本向量思路） | `hybrid_search()`：向量 + BM25 混合，一条 SQL |
 | RAG 式问答 | `smart_answer()`：检索 Top-K 业务记录 → 用结构化字段（价格/状态/库存/描述）拼装可追溯答案，并列出 `pet#id / goods#id` 出处，不编造 |
-| 必须读取并关联业务数据 | 向量与全文就建于 `pet` / `goods` 业务表，检索结果直接带价格、状态、库存、品类 |
-| 检索结果显示结构化业务信息 | 结果表展示 编号/名称/物种·品种·状态 或 品类·库存/价格/混合分/向量距离/BM25 |
-| 业务数据变更后维护检索数据 | 新增/修改宠物、商品时，在同一事务内重算 embedding 并回写 `description_vec`；更换品类改写描述会自动同步 |
+| 必须读取并关联业务数据 | 向量与全文就建于 `pet` / `goods` / `pet_image` 业务表，检索结果直接带价格、状态、库存、品类 |
+| 检索结果显示结构化业务信息 | 结果表展示 相似度/门店图片/编号/名称/物种·品种/月龄/价格/状态 或 品类·库存/价格/混合分/向量距离/BM25 |
+| 业务数据变更后维护检索数据 | 新增/修改宠物、商品时，同一事务内重算文本向量；宠物图片由 `scripts/embed_images.py` 同步，删除宠物时 `ON DELETE CASCADE` 自动清理图片向量 |
 | 私有数据遵守权限 | 店员检索与客户视图均走脱敏/受限账号，检索日志记录操作人 |
+
 
 ---
 
@@ -160,24 +170,34 @@ seekdb-pet-shop/
 │   ├── config.py        # 连接配置、混合检索权重、角色权限矩阵
 │   ├── db.py            # 按角色取账号、事务封装、1142 权限异常翻译
 │   ├── embedding.py     # BGE-small-zh-v1.5 封装（512 维，归一化）
+│   ├── clip.py          # CLIP ViT-B/32 封装（图像 512 维向量，实验2）
 │   ├── security.py      # PBKDF2 口令校验 + require() 权限校验
-│   ├── search.py        # 混合检索 SQL（向量 + BM25 + 过滤 + 融合打分）
-│   ├── services.py      # 业务服务：权限、校验、事务、异常翻译、智能问答
+│   ├── search.py        # 混合检索 SQL（向量 + BM25 + 过滤 + 融合打分）+ 以图搜图 SQL
+│   ├── services.py      # 业务服务：权限、校验、事务、异常翻译、智能问答、以图搜图
 │   ├── webapp.py        # Flask 路由
-│   └── templates/       # 7 个页面模板
+│   └── templates/       # 8 个页面模板（含以图搜宠物）
+├── assets/
+│   ├── pets/            # 门店宠物图片 24 张（12 只宠物 × 2 角度），入库
+│   └── queries/         # 顾客实拍 12 张，仅用于验收演示，不入库
 ├── sql/
 │   ├── 01_schema.sql    # 建表 + 全文索引 + 向量索引 + 脱敏视图
 │   ├── 02_init_data.sql # 测试数据（3 员工 / 6 客户 / 12 宠物 / 12 商品 / 5 预约 / 5 订单）
 │   ├── 03_permissions.sql # 数据库账号与 GRANT
-│   └── 04_demo_queries.sql # JOIN / 聚合 / EXPLAIN / 事务回滚演示
+│   ├── 04_demo_queries.sql # JOIN / 聚合 / EXPLAIN / 事务回滚演示
+│   └── 05_pet_image.sql # 宠物图片表 + 图像向量 HNSW 索引
 ├── scripts/
 │   ├── start_seekdb.sh  # 启动容器并等待就绪
 │   ├── run.sh           # 确保 SeekDB 就绪后运行任意 Python 脚本
-│   ├── embed_sync.py    # 向量同步（--rebuild 全量重建）
-│   └── demo_queries.py  # 11 项命令行演示（验收可直接跑）
+│   ├── reset_db.sh      # 一键重置演示数据 + 重算文本/图像向量
+│   ├── embed_sync.py    # 文本向量同步（--rebuild 全量重建）
+│   ├── embed_images.py  # 图像向量同步（CLIP，--rebuild 全量重算）
+│   ├── demo_queries.py  # 11 项命令行演示（验收可直接跑）
+│   └── demo_image_search.py # 以图搜宠物演示（12 张照片 + 筛选 + 异常）
 ├── lab0/                # 实验0：环境检查 + pyseekdb 基础操作
-├── tests/test_web.py    # 30 项 Web 集成测试（业务/权限/异常/检索）
-└── docs/                # 数据库设计文档、实验报告、测试用例
+├── tests/
+│   ├── test_web.py      # 30 项 Web 集成测试（业务/权限/异常/检索）
+│   └── test_image_search.py # 15 项以图搜图测试
+└── docs/                # 数据库设计、系统功能、测试用例、以图搜宠物说明
 ```
 
 ---
@@ -196,30 +216,42 @@ seekdb-pet-shop/
 | orders | `idx_order_created`、`idx_order_status` | B+Tree | 按时间/状态查订单与统计 |
 | appointment | `idx_appt_time`、`idx_appt_status` | B+Tree | 预约日历与冲突检查 |
 | order_item | `uk_order_goods(order_id, goods_id)` | 唯一 | 同一订单不重复记同一商品 |
+| pet_image | `vidx_image_vec(image_vec)` | HNSW (L2) | **以图搜图的近似最近邻**，上传照片后按 `L2_DISTANCE` 取候选 |
+| pet_image | `uk_image_file(pet_id, file_name)` | 唯一 | 同一宠物的同一张图片不重复入库（向量同步幂等） |
+| pet_image | `fk_image_pet(pet_id)` | 外键 | 删除宠物级联清理图片记录，避免检索到"已不存在的宠物" |
+
 
 ---
 
 ## 7. 验收演示路径（5 分钟版）
 
 ```bash
+# 0. 如果数据被测试写脏了，一键重置（重建表 + 灌种子数据 + 重算文本/图像向量）
+bash scripts/reset_db.sh
+
 # 1. 命令行一次性跑完 11 项（JOIN、聚合、混合检索、问答、权限、隐私、事务、执行计划）
 bash scripts/run.sh scripts/demo_queries.py
 
-# 2. Web 全流程（浏览器打开 http://127.0.0.1:5000）
+# 2. 以图搜宠物（题目三核心功能）
+bash scripts/run.sh scripts/demo_image_search.py
+
+# 3. Web 全流程（浏览器打开 http://127.0.0.1:5000）
 #    店员 staff01 登录 → 宠物页改状态 → 建预约（触发时间冲突提示）
 #    → 下单（把数量填 9999 触发库存不足回滚）→ 智能检索"不掉毛的小型犬"
+#    → 「以图搜宠物」上传 assets/queries/q_corgi.jpg（Top1 应为 豆豆·柯基）
 #    → 退出，换 admin 登录 → 客户页看到完整手机号、可删除宠物
 
-# 3. 自动化测试
-bash scripts/run.sh tests/test_web.py
+# 4. 自动化测试
+bash scripts/run.sh tests/test_web.py            # 30 项
+bash scripts/run.sh tests/test_image_search.py   # 15 项
 ```
 
 ---
 
 ## 8. 演示截图与运行证据
 
-`docs/screenshots/`：经营概览、宠物档案、混合检索结果、智能问答、店员客户脱敏、订单明细
-`docs/evidence/`：`lab0_output.txt`（实验0 环境检查 + pyseekdb 基础操作）、`demo_queries_output.txt`（11 项演示）、`test_web_output.txt`（30 项测试，全部通过）
+`docs/screenshots/`：经营概览、宠物档案、混合检索结果、智能问答、店员客户脱敏、订单明细、**以图搜图（检索用图 + 相似宠物 Top12）**
+`docs/evidence/`：`lab0_output.txt`（实验0 环境检查 + pyseekdb 基础操作）、`demo_queries_output.txt`（11 项演示）、`test_web_output.txt`（30 项测试）、`image_search_output.txt`（以图搜宠物 12 张照片 + 筛选 + 异常）、`test_image_search_output.txt`（15 项测试）
 
 ## 9. 实机踩坑记录（写进报告更有说服力）
 
@@ -228,8 +260,11 @@ bash scripts/run.sh tests/test_web.py
 3. **中文 ENUM 列 + 索引，等值比较报 `ERROR 1210 Invalid argument`**：本版本 SeekDB 的已知限制，改用 `VARCHAR + CHECK(...IN...)` 后一切正常。
 4. **向量索引为空时查询报 1210**：`hybrid_search()` 捕获该错误自动降级为纯 BM25，保证系统可用。
 5. **`SELECT ... FOR UPDATE` 对受限账号报 1142**：改用"`UPDATE ... WHERE stock >= qty` 条件原子扣减 + 影响行数判断"，既避开额外授权又天然防超卖。
-6. **`cte`（WITH）中不能使用 `APPROXIMATE` 排序**：改为派生表（子查询）写法。
+6. **`cte`（WITH）中不能使用 `APPROXIMATE` 排序**：改为派生表（子查询）写法（以图搜图同样是这个写法）。
 7. **容器随 WSL 休眠停止**：`--restart unless-stopped` + `scripts/start_seekdb.sh` 显式就绪探测。
+8. **torchvision 与 torch 的 ABI 对不上**（`operator torchvision::nms does not exist`）：CPU 版 torch 2.16 配不到对应 torchvision，CLIP 图像预处理只需 PIL，直接不装 torchvision 即可正常跑通（`app/clip.py` 已说明）。
+9. **transformers 5.x 的 `get_image_features()` 返回对象而非张量**：改为显式走 `vision_model(...).pooler_output` + `visual_projection`，版本兼容且口径明确。
+10. **`git push` 报 `GnuTLS recv error (-110)`**：WSL 里 git 走 HTTP/2 会被中途掐断，加 `git -c http.version=HTTP/1.1` 后恢复正常。
 
 ---
 
