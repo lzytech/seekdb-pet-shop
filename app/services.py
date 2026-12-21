@@ -9,8 +9,7 @@ import os
 import pymysql
 
 from . import db
-from .config import (IMAGE_TOP_K, POINTS_PER_YUAN, REDEEM_GOODS_ID, REDEEM_GOODS_NAME,
-                     REDEEM_POINTS, REDEEM_QTY)
+from .config import IMAGE_TOP_K, POINTS_PER_YUAN
 from .db import DbPermissionError
 from .embedding import embed_text, to_sql_vector
 from .security import PermissionDenied, require, verify_password
@@ -679,14 +678,24 @@ def pay_order(user, order_id):
 
 
 # ----------------------------- 积分兑换 -----------------------------
+def list_redeem_items(user, only_on_shelf=True):
+    require(user, "customer:read")
+    sql = ("SELECT redeem_id, name, cost_points, item_type, stock, status, note "
+           "FROM redeem_item")
+    if only_on_shelf:
+        sql += " WHERE status='上架'"
+    sql += " ORDER BY cost_points, redeem_id"
+    return db.query(user["role"], sql)
+
+
 def list_redemptions(user, customer_id=None):
     require(user, "customer:read")
     sql = """
     SELECT r.redemption_id, r.customer_id, c.name AS customer_name,
-           g.name AS goods_name, r.qty, r.points_cost, s.real_name AS staff_name, r.created_at
+           r.item_name, r.item_type, r.qty, r.points_cost, r.status, r.voucher_no,
+           s.real_name AS staff_name, r.used_at, r.created_at
     FROM points_redemption r
     JOIN customer c   ON c.customer_id = r.customer_id
-    JOIN goods g      ON g.goods_id = r.goods_id
     JOIN staff_user s ON s.user_id = r.staff_id
     WHERE 1=1
     """
@@ -695,47 +704,89 @@ def list_redemptions(user, customer_id=None):
         sql += " AND r.customer_id=%s"
         args.append(_int(customer_id, "客户编号", 1))
     sql += " ORDER BY r.redemption_id DESC"
-    return db.query(user["role"], sql)
+    return db.query(user["role"], sql, args)
 
 
-def redeem_points(user, customer_id, times=1):
-    """积分兑换：500 积分 → 1 包猫条。扣积分、扣库存、写兑换记录在同一个事务里。"""
+def redeem_points(user, customer_id, redeem_id):
+    """积分兑换：扣积分 → 实物扣赠品库存 / 服务生成待使用服务券 → 写兑换记录，同一事务。"""
     require(user, "points:redeem")
     cid = _int(customer_id, "客户编号", 1)
-    times = _int(times, "兑换份数", 1, 10)
-    cost = REDEEM_POINTS * times
+    rid = _int(redeem_id, "兑换品编号", 1)
     try:
         with db.transaction(user["role"]) as c, c.cursor() as cur:
             cur.execute("SELECT name, points FROM customer WHERE customer_id=%s", (cid,))
             cu = cur.fetchone()
             if not cu:
                 raise NotFoundError("客户不存在")
+            cur.execute(
+                "SELECT name, cost_points, item_type, stock, status FROM redeem_item WHERE redeem_id=%s",
+                (rid,))
+            item = cur.fetchone()
+            if not item:
+                raise NotFoundError("兑换品不存在")
+            if item["status"] != "上架":
+                raise ConflictError(f"兑换品《{item['name']}》已下架")
+            cost = int(item["cost_points"])
             if cu["points"] < cost:
                 raise ValidationError(
-                    f"积分不足：{cu['name']} 当前 {cu['points']} 分，本次需要 {cost} 分"
-                    f"（{REDEEM_POINTS} 分/包 × {times}）")
+                    f"积分不足：{cu['name']} 当前 {int(cu['points'])} 分，"
+                    f"兑换《{item['name']}》需要 {cost} 分")
             # 条件更新：并发下也不会把积分扣成负数
             affected = cur.execute(
                 "UPDATE customer SET points = points - %s WHERE customer_id=%s AND points >= %s",
-                (cost, cid, cost),
-            )
+                (cost, cid, cost))
             if affected == 0:
                 raise ConflictError("积分不足或已被其他操作扣减，请刷新后重试")
-            cur.execute("SELECT name, stock FROM goods WHERE goods_id=%s", (REDEEM_GOODS_ID,))
-            g = cur.fetchone()
-            if g["stock"] < times * REDEEM_QTY:
-                raise ConflictError(f"兑换物《{REDEEM_GOODS_NAME}》库存不足（剩余 {g['stock']}），请联系店长补货")
+
+            status, voucher_no = "已发放", None
+            if item["item_type"] == "实物":
+                affected = cur.execute(
+                    "UPDATE redeem_item SET stock = stock - 1 WHERE redeem_id=%s AND stock >= 1",
+                    (rid,))
+                if affected == 0:
+                    raise ConflictError(
+                        f"兑换品《{item['name']}》库存不足，请先补货（服务类兑换不受影响）")
+            else:
+                status = "待使用"
+                cur.execute("SELECT COALESCE(MAX(redemption_id),0)+1 AS n FROM points_redemption")
+                voucher_no = "SVC%04d" % int(cur.fetchone()["n"])
+
             cur.execute(
-                "UPDATE goods SET stock = stock - %s WHERE goods_id=%s AND stock >= %s",
-                (times * REDEEM_QTY, REDEEM_GOODS_ID, times * REDEEM_QTY),
-            )
-            cur.execute(
-                "INSERT INTO points_redemption(customer_id, goods_id, qty, points_cost, staff_id)"
-                " VALUES(%s,%s,%s,%s,%s)",
-                (cid, REDEEM_GOODS_ID, times * REDEEM_QTY, cost, user["user_id"]),
-            )
-        return cost
+                "INSERT INTO points_redemption(customer_id, redeem_id, item_name, item_type, qty,"
+                " points_cost, status, voucher_no, staff_id) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (cid, rid, item["name"], item["item_type"], 1, cost, status, voucher_no,
+                 user["user_id"]))
+            return {"cost": cost, "name": item["name"], "type": item["item_type"],
+                    "status": status, "voucher_no": voucher_no}
     except (NotFoundError, ValidationError, ConflictError):
+        raise
+    except Exception as e:
+        raise _translate_db_error(e)
+
+
+def use_voucher(user, redemption_id):
+    """服务券核销：待使用 → 已使用，实物兑换记录不能核销。"""
+    require(user, "points:redeem")
+    rid = _int(redemption_id, "兑换记录编号", 1)
+    try:
+        with db.transaction(user["role"]) as c, c.cursor() as cur:
+            cur.execute(
+                "SELECT item_name, item_type, status FROM points_redemption WHERE redemption_id=%s",
+                (rid,))
+            row = cur.fetchone()
+            if not row:
+                raise NotFoundError("兑换记录不存在")
+            if row["item_type"] != "服务":
+                raise ConflictError(f"《{row['item_name']}》是实物兑换，无需核销")
+            if row["status"] == "已使用":
+                raise ConflictError("该服务券已核销，不能重复使用")
+            affected = cur.execute(
+                "UPDATE points_redemption SET status='已使用', used_at=NOW()"
+                " WHERE redemption_id=%s AND status='待使用'", (rid,))
+            if affected == 0:
+                raise ConflictError("该服务券当前状态不可核销")
+        return row["item_name"]
+    except (NotFoundError, ConflictError):
         raise
     except Exception as e:
         raise _translate_db_error(e)

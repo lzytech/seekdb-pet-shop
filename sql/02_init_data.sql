@@ -115,6 +115,14 @@ INSERT INTO appointment (appt_id, customer_id, member_pet_id, staff_id, service_
 (4, 2, 2, 3, '疫苗', '2026-12-20 09:30:00', '待确认', '田园猫加强针'),
 (5, 6, 7, 2, '寄养', '2026-12-21 08:00:00', '待确认', '元旦寄养五天，自带狗粮');
 
--- 积分兑换示例：陈小雨用 500 积分换了一包猫条（兑换后积分 2289-500=1789）
-INSERT INTO points_redemption (customer_id, goods_id, qty, points_cost, staff_id, created_at) VALUES
-(1, 5, 1, 500, 2, '2026-12-15 16:20:00');
+-- 积分兑换品目录（四档：500 / 1500 / 3000 / 5000，同价位可换品项二选一）
+INSERT INTO redeem_item (redeem_id, name, cost_points, item_type, stock, status, note) VALUES
+(1, '猫条 1 根（三文鱼味）',        500, '实物', 300, '上架', '500 分档：一根猫条'),
+(2, '宠物罐头 170g（鸡肉味）',      500, '实物', 180, '上架', '500 分档：与猫条二选一'),
+(3, '宠物玩具 1 件（逗猫棒/发声球）', 1500, '实物',  60, '上架', '1500 分档：到店任选一件'),
+(4, '基础洗护 1 次（洗澡+吹干）',    3000, '服务', NULL, '上架', '3000 分档：兑换后生成服务券，到店核销'),
+(5, '驱虫服务 1 次（体外驱虫）',     5000, '服务', NULL, '上架', '5000 分档：兑换后生成服务券，到店核销');
+
+-- 积分兑换示例：陈小雨 2289 分用 500 分换 1 根猫条 → 1789 分（兑换记录可在 /points 核对）
+INSERT INTO points_redemption (customer_id, redeem_id, item_name, item_type, qty, points_cost, status, voucher_no, staff_id, created_at) VALUES
+(1, 1, '猫条 1 根（三文鱼味）', '实物', 1, 500, '已发放', NULL, 2, '2026-12-15 16:20:00');

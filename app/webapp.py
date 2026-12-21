@@ -292,21 +292,31 @@ def appointment_status(aid):
 @app.route("/points")
 @login_required
 def points():
-    from .config import POINTS_PER_YUAN, REDEEM_GOODS_NAME, REDEEM_POINTS
+    from .config import POINTS_PER_YUAN, REDEEM_TIERS
     rows = svc.list_customers(current_user())
+    items = svc.list_redeem_items(current_user())
     reds = svc.list_redemptions(current_user())
-    return render_template("points.html", rows=rows, redemptions=reds,
-                           per_points=REDEEM_POINTS, goods_name=REDEEM_GOODS_NAME,
-                           per_yuan=POINTS_PER_YUAN)
+    return render_template("points.html", rows=rows, items=items, redemptions=reds,
+                           tiers=REDEEM_TIERS, per_yuan=POINTS_PER_YUAN)
 
 
 @app.route("/points/redeem", methods=["POST"])
 @login_required
 def points_redeem():
-    from .config import REDEEM_GOODS_NAME, REDEEM_POINTS
-    cost = svc.redeem_points(current_user(), request.form.get("customer_id"),
-                             request.form.get("times") or 1)
-    flash(f"兑换成功：扣减 {cost} 积分，已发放 {REDEEM_GOODS_NAME}（库存同步扣减）", "ok")
+    r = svc.redeem_points(current_user(), request.form.get("customer_id"),
+                          request.form.get("redeem_id"))
+    if r["type"] == "服务":
+        flash(f"兑换成功：扣减 {r['cost']} 积分，已生成服务券 {r['voucher_no']}（{r['name']}），到店核销后生效", "ok")
+    else:
+        flash(f"兑换成功：扣减 {r['cost']} 积分，已发放《{r['name']}》（赠品库存同步扣减）", "ok")
+    return redirect(url_for("points"))
+
+
+@app.route("/points/use/<int:rid>", methods=["POST"])
+@login_required
+def points_use(rid):
+    name = svc.use_voucher(current_user(), rid)
+    flash(f"服务券已核销：《{name}》标记为已使用", "ok")
     return redirect(url_for("points"))
 
 

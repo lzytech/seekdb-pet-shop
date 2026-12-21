@@ -4,33 +4,58 @@
 <h1>会员积分兑换</h1>
 
 <div class="card">
-  <h1 style="font-size:16px;">兑换规则（统一会员制）</h1>
-  <p>会员卡免费办理，无金卡/银卡等级差别。消费 <b>1 元累计 {{ per_yuan }} 积分</b>，
-     <b>{{ per_points }} 积分可兑换 1 包「{{ goods_name }}」</b>（约等于消费 {{ (per_points // per_yuan) }} 元）。</p>
-  <p class="muted">兑换在一个事务里完成：校验并扣减会员积分 → 扣减兑换物库存 → 写入兑换记录；任一步失败整体回滚。</p>
+  <h1 style="font-size:16px;">兑换规则（统一会员制，办卡免费、无金卡银卡）</h1>
+  <p>消费 <b>1 元累计 {{ per_yuan }} 积分</b>，四档兑换，服务类兑换后生成服务券，到店核销即用：</p>
+  <table>
+    <tr><th>档位</th><th>可兑换</th><th>等价消费</th></tr>
+    {% for p, name in tiers %}
+    <tr><td><b>{{ p }} 积分</b></td><td>{{ name }}</td><td>{{ p // per_yuan }} 元</td></tr>
+    {% endfor %}
+  </table>
+  <p class="muted">兑换在一个事务里完成：校验并扣减会员积分 → 实物扣赠品库存（服务类不限量）→ 写兑换记录；任一步失败整体回滚。</p>
+</div>
+
+<div class="card">
+  <h1 style="font-size:16px;">兑换品目录（赠品独立备货，不占售卖库存）</h1>
+  <table>
+    <tr><th>编号</th><th>兑换品</th><th>所需积分</th><th>类型</th><th>库存</th><th>说明</th></tr>
+    {% for it in items %}
+    <tr>
+      <td>{{ it.redeem_id }}</td>
+      <td>{{ it.name }}</td>
+      <td>{{ it.cost_points }}</td>
+      <td>{{ it.item_type }}</td>
+      <td>{% if it.stock is none %}不限量{% else %}{{ it.stock }}{% endif %}</td>
+      <td class="muted">{{ it.note }}</td>
+    </tr>
+    {% endfor %}
+  </table>
 </div>
 
 <div class="card">
   <h1 style="font-size:16px;">会员可用积分</h1>
   <table>
-    <tr><th>编号</th><th>姓名</th><th>积分</th><th>累计消费</th><th>可兑换</th><th>操作</th></tr>
+    <tr><th>编号</th><th>姓名</th><th>积分</th><th>累计消费</th><th>可兑最低档</th><th>兑换</th></tr>
     {% for r in rows %}
     <tr>
       <td>{{ r.customer_id }}</td>
       <td>{{ r.name }}</td>
       <td>{{ r.points }}</td>
       <td>{{ r.total_spent }}</td>
-      <td>{{ r.redeemable }} 包</td>
+      <td>{{ r.redeemable }} 份（500 分档）</td>
       <td>
         <form class="inline" method="post" action="{{ url_for('points_redeem') }}">
           <input type="hidden" name="customer_id" value="{{ r.customer_id }}">
-          <select name="times">
-            <option value="1">1 包（{{ per_points }} 分）</option>
-            <option value="2">2 包（{{ per_points * 2 }} 分）</option>
-            <option value="3">3 包（{{ per_points * 3 }} 分）</option>
+          <select name="redeem_id">
+            {% for it in items %}
+            {% if r.points >= it.cost_points %}
+            <option value="{{ it.redeem_id }}">{{ it.name }}（{{ it.cost_points }} 分）</option>
+            {% endif %}
+            {% endfor %}
           </select>
           <button type="submit">兑换</button>
         </form>
+        {% if r.points < 500 %}<span class="muted">积分不足 500</span>{% endif %}
       </td>
     </tr>
     {% endfor %}
@@ -40,10 +65,28 @@
 <div class="card">
   <h1 style="font-size:16px;">兑换记录</h1>
   <table>
-    <tr><th>编号</th><th>会员</th><th>兑换物</th><th>数量</th><th>消耗积分</th><th>经办店员</th><th>时间</th></tr>
+    <tr><th>编号</th><th>会员</th><th>兑换品</th><th>类型</th><th>消耗积分</th><th>状态</th>
+        <th>服务券号</th><th>经办店员</th><th>兑换时间</th><th>核销时间</th><th>操作</th></tr>
     {% for r in redemptions %}
-    <tr><td>{{ r.redemption_id }}</td><td>{{ r.customer_name }}</td><td>{{ r.goods_name }}</td>
-        <td>{{ r.qty }}</td><td>{{ r.points_cost }}</td><td>{{ r.staff_name }}</td><td>{{ r.created_at }}</td></tr>
+    <tr>
+      <td>{{ r.redemption_id }}</td>
+      <td>{{ r.customer_name }}</td>
+      <td>{{ r.item_name }}</td>
+      <td>{{ r.item_type }}</td>
+      <td>{{ r.points_cost }}</td>
+      <td>{{ r.status }}</td>
+      <td>{{ r.voucher_no or "—" }}</td>
+      <td>{{ r.staff_name }}</td>
+      <td>{{ r.created_at }}</td>
+      <td>{{ r.used_at or "—" }}</td>
+      <td>
+        {% if r.status == "待使用" %}
+        <form class="inline" method="post" action="{{ url_for('points_use', rid=r.redemption_id) }}">
+          <button type="submit">核销</button>
+        </form>
+        {% else %}—{% endif %}
+      </td>
+    </tr>
     {% endfor %}
   </table>
   {% if not redemptions %}<p class="muted">还没有兑换记录</p>{% endif %}

@@ -179,32 +179,60 @@ CREATE TABLE order_item (
 ) COMMENT='订单明细';
 
 -- -------------------------------------------------------------
--- 9. 积分兑换记录表（500 积分 → 1 包猫条）
+-- 9. 积分兑换品目录（四档：500 / 1500 / 3000 / 5000）
+--    赠品与售卖商品分开备货，不占用 goods.stock，避免"赠品把售卖库存吃掉"
+-- -------------------------------------------------------------
+CREATE TABLE redeem_item (
+    redeem_id   INT PRIMARY KEY,
+    name        VARCHAR(60)  NOT NULL,
+    cost_points INT          NOT NULL,
+    item_type   VARCHAR(10)  NOT NULL COMMENT '实物 / 服务',
+    stock       INT          NULL     COMMENT '实物库存；服务类为 NULL 表示不限量',
+    status      VARCHAR(10)  NOT NULL DEFAULT '上架',
+    note        VARCHAR(120) NULL,
+    CONSTRAINT ck_ritem_cost   CHECK (cost_points > 0),
+    CONSTRAINT ck_ritem_type   CHECK (item_type IN ('实物','服务')),
+    CONSTRAINT ck_ritem_status CHECK (status IN ('上架','下架')),
+    CONSTRAINT ck_ritem_stock  CHECK (stock IS NULL OR stock >= 0),
+    KEY idx_ritem_cost (cost_points)
+) COMMENT='积分兑换品目录';
+
+-- -------------------------------------------------------------
+-- 10. 积分兑换记录表（实物当场发放；服务兑换成"待使用"服务券，到店核销）
 -- -------------------------------------------------------------
 CREATE TABLE points_redemption (
     redemption_id INT AUTO_INCREMENT PRIMARY KEY,
     customer_id   INT NOT NULL,
-    goods_id      INT NOT NULL,
+    redeem_id     INT NOT NULL,
+    item_name     VARCHAR(60) NOT NULL COMMENT '兑换时的名称快照',
+    item_type     VARCHAR(10) NOT NULL COMMENT '实物 / 服务',
     qty           INT NOT NULL DEFAULT 1,
     points_cost   INT NOT NULL,
+    status        VARCHAR(10) NOT NULL COMMENT '已发放 / 待使用 / 已使用',
+    voucher_no    VARCHAR(20) NULL COMMENT '服务券号，实物为空',
     staff_id      INT NOT NULL,
+    used_at       DATETIME NULL,
     created_at    DATETIME DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_red_customer FOREIGN KEY (customer_id) REFERENCES customer(customer_id),
-    CONSTRAINT fk_red_goods    FOREIGN KEY (goods_id)    REFERENCES goods(goods_id),
+    CONSTRAINT fk_red_item     FOREIGN KEY (redeem_id)   REFERENCES redeem_item(redeem_id),
     CONSTRAINT fk_red_staff    FOREIGN KEY (staff_id)    REFERENCES staff_user(user_id),
-    CONSTRAINT ck_red_cost CHECK (points_cost > 0),
-    KEY idx_red_customer (customer_id)
+    CONSTRAINT ck_red_cost     CHECK (points_cost > 0),
+    CONSTRAINT ck_red_qty      CHECK (qty > 0),
+    CONSTRAINT ck_red_type     CHECK (item_type IN ('实物','服务')),
+    CONSTRAINT ck_red_status   CHECK (status IN ('已发放','待使用','已使用')),
+    KEY idx_red_customer (customer_id),
+    KEY idx_red_status (status)
 ) COMMENT='积分兑换记录';
 
 -- -------------------------------------------------------------
--- 10. 店员可见的客户脱敏视图（私有数据隔离 + 积分/消费核对）
+-- 11. 店员可见的客户脱敏视图（私有数据隔离 + 积分/消费核对）
 -- -------------------------------------------------------------
 CREATE VIEW v_customer_public AS
 SELECT c.customer_id,
        c.name,
        CONCAT(LEFT(c.phone, 3), '****', RIGHT(c.phone, 4)) AS phone_masked,
        c.points,
-       FLOOR(c.points / 500) AS redeemable,          -- 还能兑换几次猫条
+       FLOOR(c.points / 500) AS redeemable,          -- 还能兑换几次最低档（500 分）
        COALESCE(s.spent, 0)  AS total_spent,         -- 累计已支付金额
        c.owner_staff_id
 FROM customer c
@@ -214,7 +242,7 @@ LEFT JOIN (
 ) s ON s.customer_id = c.customer_id;
 
 -- -------------------------------------------------------------
--- 11. 智能检索统计表（体现"智能功能读业务数据"）
+-- 12. 智能检索统计表（体现"智能功能读业务数据"）
 -- -------------------------------------------------------------
 CREATE TABLE search_log (
     log_id       INT AUTO_INCREMENT PRIMARY KEY,

@@ -17,6 +17,7 @@ GRANT SELECT ON pet_shop.appointment  TO 'pet_staff'@'%';
 GRANT SELECT ON pet_shop.orders       TO 'pet_staff'@'%';
 GRANT SELECT ON pet_shop.order_item   TO 'pet_staff'@'%';
 GRANT SELECT ON pet_shop.points_redemption TO 'pet_staff'@'%';
+GRANT SELECT ON pet_shop.redeem_item  TO 'pet_staff'@'%';   -- 兑换目录只读
 GRANT SELECT ON pet_shop.v_customer_public TO 'pet_staff'@'%';
 GRANT SELECT ON pet_shop.pet_image    TO 'pet_staff'@'%';   -- 图像检索要读图片向量
 
@@ -38,6 +39,8 @@ GRANT UPDATE (status)       ON pet_shop.pet              TO 'pet_staff'@'%';
 GRANT UPDATE (points)       ON pet_shop.customer         TO 'pet_staff'@'%';
 GRANT INSERT                ON pet_shop.customer         TO 'pet_staff'@'%';
 GRANT INSERT                ON pet_shop.points_redemption TO 'pet_staff'@'%';
+GRANT UPDATE (status, used_at) ON pet_shop.points_redemption TO 'pet_staff'@'%';  -- 店员只能核销服务券
+GRANT UPDATE (stock)        ON pet_shop.redeem_item      TO 'pet_staff'@'%';        -- 兑换扣赠品库存
 GRANT INSERT                ON pet_shop.search_log       TO 'pet_staff'@'%';
 
 -- 注意：没有授予 DELETE，也没有授予对 pet/goods 的结构变更或价格修改权限

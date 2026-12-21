@@ -142,7 +142,7 @@ bash scripts/run.sh -m app.webapp     # 等价于 python -m app.webapp
 
 - 可交互 Web 界面（B/S）：概览、在售宠物、会员宠物、商品、客户、预约、订单、积分兑换、智能检索、以图搜宠物 **10 个页面**
 - **在售宠物与会员宠物彻底分离**：`pet`（门店待售，有价格有状态）与 `member_pet`（客户自己的宠物，有主人）两张表；服务预约外键指向 `member_pet`，并校验"宠物属于该客户"，杜绝"把待售幼犬拿来预约美容"的语义错乱
-- **会员与积分**：免费办卡、无金卡/银卡等级；收款 1 元 = 10 积分（写入 `orders.points_earned`）；**500 积分兑 1 包猫条（49.90 元）**，兑换在一个事务内扣积分、扣库存、写记录
+- **会员与积分**：免费办卡、无金卡/银卡等级；收款 1 元 = 10 积分（写入 `orders.points_earned`）；**四档兑换**：500 分=一根猫条或一个罐头、1500 分=一个宠物玩具、3000 分=基础洗护 1 次、5000 分=驱虫服务 1 次。兑换品目录在 `redeem_item` 表独立备货；服务档兑换生成"待使用"服务券（`SVCxxxx`），到店核销为"已使用"；兑换在单事务内扣积分、扣赠品库存、写记录
 - **编号连续**：业务主键由应用层在事务内 `MAX+1` 取号，新增客户是 7、订单是 7，不会跳成 1000001
 - **用户身份与权限**：两级角色（店长 + 两名店员账号），且**两个角色使用两个不同的 SeekDB 账号**，权限在数据库层真实生效
   - `pet_admin`：`ALL PRIVILEGES ON pet_shop.*`
@@ -199,7 +199,7 @@ seekdb-pet-shop/
 │   └── demo_image_search.py # 以图搜宠物演示（12 张照片 + 筛选 + 异常）
 ├── lab0/                # 实验0：环境检查 + pyseekdb 基础操作
 ├── tests/
-│   ├── test_web.py      # 58 项 Web 集成测试（业务/权限/异常/编号/积分/预约状态机）
+│   ├── test_web.py      # 65 项 Web 集成测试（业务/权限/异常/编号/积分/预约状态机）
 │   └── test_image_search.py # 15 项以图搜图测试
 └── docs/                # 数据库设计、系统功能、测试用例、以图搜宠物说明
 ```
@@ -226,7 +226,8 @@ seekdb-pet-shop/
 | pet | `idx_pet_size(size)` | B+Tree | "大型/中型/小型"体型筛选，也支撑关键词"大型犬" |
 | member_pet | `idx_mpet_customer(customer_id)` | B+Tree | 查某位会员名下全部宠物（预约前置校验） |
 | appointment | `idx_appt_mpet_time(member_pet_id, appt_time)` | B+Tree | 同一会员宠物时间冲突检测 |
-| points_redemption | `idx_red_customer(customer_id)` | B+Tree | 会员兑换历史 |
+| points_redemption | `idx_red_customer(customer_id)`、`idx_red_status(status)` | B+Tree | 会员兑换历史、待核销服务券 |
+| redeem_item | `idx_ritem_cost(cost_points)` | B+Tree | 按档位查兑换品目录 |
 
 
 ---
@@ -252,7 +253,7 @@ bash scripts/run.sh scripts/demo_image_search.py
 #    → 退出，换 staff01/staff02 登录，看"我的工作台"两人数据不同
 
 # 4. 自动化测试
-bash scripts/run.sh tests/test_web.py            # 58 项
+bash scripts/run.sh tests/test_web.py            # 65 项
 bash scripts/run.sh tests/test_image_search.py   # 15 项
 ```
 
@@ -262,7 +263,7 @@ bash scripts/run.sh tests/test_image_search.py   # 15 项
 
 `docs/screenshots/`：
 `01_经营概览.png`（KPI + 我的工作台）、`02_在售宠物_大型犬筛选.png`（搜"大型犬"只剩 4 只犬，无猫无柯基）、`03_会员宠物.png`、`04_客户积分.png`、`05_预约状态机.png`（行内状态下拉）、`06_订单全部.png`（共 6 条不截断）、`07_积分兑换.png`、`08_以图搜图_柯基结果.png`（Top1 豆豆·柯基 0.8290）、`09_混合检索结果.png`、`10_智能问答.png`、`11_店员客户脱敏.png`、`12_订单明细.png`
-`docs/evidence/`：`lab0_output.txt`（实验0 环境检查 + pyseekdb 基础操作）、`demo_queries_output.txt`、`test_web_output.txt`（**58 项全通过**）、`image_search_output.txt`（以图搜宠物 12 张照片 + 筛选 + 异常）、`test_image_search_output.txt`（**15 项全通过**）
+`docs/evidence/`：`lab0_output.txt`（实验0 环境检查 + pyseekdb 基础操作）、`demo_queries_output.txt`、`test_web_output.txt`（**65 项全通过**）、`image_search_output.txt`（以图搜宠物 12 张照片 + 筛选 + 异常）、`test_image_search_output.txt`（**15 项全通过**）
 
 ## 9. 实机踩坑记录（写进报告更有说服力）
 

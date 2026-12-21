@@ -171,22 +171,51 @@ def main():
         n = query_one("admin", "SELECT COUNT(*) n FROM orders")["n"]
         check("订单页显示全部订单并给出总数", f"共 {n} 条" in t, f"共 {n} 条")
 
-        print("\n[9] 积分兑换（500 分 → 1 包猫条）")
+        print("\n[9] 积分兑换四档（500 实物 / 1500 玩具 / 3000 洗护 / 5000 驱虫）")
         poor = query_one("admin", "SELECT customer_id, points FROM customer WHERE points < 500")
-        r = c.post("/points/redeem", data={"customer_id": poor["customer_id"], "times": 1},
+        r = c.post("/points/redeem", data={"customer_id": poor["customer_id"], "redeem_id": 1},
                    follow_redirects=True)
         check("积分不足被拒绝", "积分不足" in body(r))
-        stock0 = query_one("admin", "SELECT stock FROM goods WHERE goods_id=5")["stock"]
+        # 500 分档：实物，扣赠品库存
+        stock0 = query_one("admin", "SELECT stock FROM redeem_item WHERE redeem_id=1")["stock"]
         pts0 = query_one("admin", "SELECT points FROM customer WHERE customer_id=1")["points"]
         cnt0 = query_one("admin", "SELECT COUNT(*) n FROM points_redemption")["n"]
-        r = c.post("/points/redeem", data={"customer_id": 1, "times": 1}, follow_redirects=True)
-        check("兑换成功", "兑换成功" in body(r))
-        stock1 = query_one("admin", "SELECT stock FROM goods WHERE goods_id=5")["stock"]
+        r = c.post("/points/redeem", data={"customer_id": 1, "redeem_id": 1}, follow_redirects=True)
+        check("500 分档兑换成功", "兑换成功" in body(r))
+        stock1 = query_one("admin", "SELECT stock FROM redeem_item WHERE redeem_id=1")["stock"]
         pts1 = query_one("admin", "SELECT points FROM customer WHERE customer_id=1")["points"]
         cnt1 = query_one("admin", "SELECT COUNT(*) n FROM points_redemption")["n"]
         check("扣减 500 积分", pts0 - pts1 == 500, f"{pts0} → {pts1}")
-        check("猫条库存同步 -1", stock0 - stock1 == 1, f"{stock0} → {stock1}")
+        check("猫条赠品库存 -1", stock0 - stock1 == 1, f"{stock0} → {stock1}")
         check("写入兑换记录", cnt1 - cnt0 == 1, f"{cnt0} → {cnt1}")
+        check("实物记录状态为已发放",
+              query_one("admin", "SELECT status FROM points_redemption ORDER BY redemption_id DESC LIMIT 1")["status"] == "已发放")
+        # 500 分档另一选项：罐头（同价二选一）
+        r = c.post("/points/redeem", data={"customer_id": 2, "redeem_id": 2}, follow_redirects=True)
+        check("500 分档第二个选项（罐头）可兑换",
+              "宠物罐头" in body(r) and
+              query_one("admin", "SELECT item_name FROM points_redemption ORDER BY redemption_id DESC LIMIT 1")["item_name"].startswith("宠物罐头"))
+        # 3000 分档：服务，生成待使用服务券。先把客户 2 的积分攒够（真实下单+收款，不直接改库）
+        r = c.post("/orders/new", data={"customer_id": 2, "goods_id": ["3"], "qty": ["1"]},
+                   follow_redirects=False)
+        oid2 = int(r.headers.get("Location", "").rstrip("/").split("/")[-1])
+        c.post(f"/orders/{oid2}/pay", follow_redirects=True)
+        check("为验证 3000 分档，客户2 积分已攒到 3000+",
+              query_one("admin", "SELECT points FROM customer WHERE customer_id=2")["points"] >= 3000,
+              str(query_one("admin", "SELECT points FROM customer WHERE customer_id=2")["points"]))
+        r = c.post("/points/redeem", data={"customer_id": 2, "redeem_id": 4}, follow_redirects=True)
+        v = query_one("admin", "SELECT redemption_id, status, voucher_no FROM points_redemption"
+                              " WHERE item_type='服务' ORDER BY redemption_id DESC LIMIT 1")
+        check("3000 分档生成服务券（待使用）", bool(v and v["status"] == "待使用" and v["voucher_no"]), str(v))
+        r = c.post(f"/points/use/{v['redemption_id']}", follow_redirects=True)
+        v2 = query_one("admin", "SELECT status, used_at FROM points_redemption WHERE redemption_id=%s",
+                       (v["redemption_id"],))
+        check("服务券可核销为已使用", "核销" in body(r) and v2["status"] == "已使用" and v2["used_at"] is not None)
+        r = c.post(f"/points/use/{v['redemption_id']}", follow_redirects=True)
+        check("服务券不能重复核销", "已核销" in body(r))
+        # 5000 分档：积分不足应被拒
+        r = c.post("/points/redeem", data={"customer_id": 5, "redeem_id": 5}, follow_redirects=True)
+        check("5000 分档积分不足被拒绝", "积分不足" in body(r))
 
         print("\n[10] 店长专属操作（含向量同步）")
         r = c.post("/pets/new", data={"name": "小路", "species": "犬", "breed": "柴犬", "size": "中型",
