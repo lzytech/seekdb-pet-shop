@@ -1,16 +1,25 @@
 {% extends "base.html" %}
 {% block title %}经营概览{% endblock %}
 {% block body %}
-<h1>经营概览</h1>
+<h1>经营概览 · {{ user.real_name }}（{{ role_names[user.role] }}）</h1>
 <div class="grid">
   <div class="kpi">在售宠物<b>{{ stat.pets_on_sale }}</b></div>
+  <div class="kpi">会员宠物<b>{{ stat.member_pets }}</b></div>
   <div class="kpi">在售商品<b>{{ stat.goods_kinds }}</b></div>
-  <div class="kpi">客户数<b>{{ stat.customers }}</b></div>
+  <div class="kpi">会员数<b>{{ stat.customers }}</b></div>
   <div class="kpi">今日预约<b>{{ stat.appts_today }}</b></div>
   <div class="kpi">已支付销售额<b>{{ '%.2f'|format(stat.sales_total) }}</b></div>
+  <div class="kpi">积分兑换次数<b>{{ stat.redeem_count }}</b></div>
 </div>
 
 <div class="card" style="margin-top:16px;">
+  <h1 style="font-size:16px;">我的工作台</h1>
+  <p>待我接待的预约（待确认 + 已确认）：<b>{{ stat.my_pending_appts }}</b> 条　　
+     我本月开单：<b>{{ stat.my_orders }}</b> 单</p>
+  <p class="muted">每位店员用自己的账号登录，预约的接待店员与订单的开单店员都会记录到本人名下，便于核对工作量。</p>
+</div>
+
+<div class="card">
   <h1 style="font-size:16px;">各品类已支付销售额（聚合统计）</h1>
   <table>
     <tr><th>品类</th><th>销量</th><th>销售额</th></tr>
@@ -21,11 +30,11 @@
 </div>
 
 <div class="card">
-  <h1 style="font-size:16px;">消费 TOP 客户</h1>
+  <h1 style="font-size:16px;">消费 TOP 会员</h1>
   <table>
-    <tr><th>客户</th><th>等级</th><th>订单数</th><th>消费金额</th></tr>
+    <tr><th>会员</th><th>订单数</th><th>消费金额</th><th>累计获得积分</th></tr>
     {% for r in stat.top_customers %}
-    <tr><td>{{ r.name }}</td><td>{{ r.level }}</td><td>{{ r.orders }}</td><td>{{ r.amount }}</td></tr>
+    <tr><td>{{ r.name }}</td><td>{{ r.orders }}</td><td>{{ r.amount }}</td><td>{{ r.points }}</td></tr>
     {% endfor %}
   </table>
 </div>

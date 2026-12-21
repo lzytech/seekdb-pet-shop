@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}创建预约{% endblock %}
+{% block body %}
+<h1>创建服务预约</h1>
+<div class="card" style="max-width:680px;">
+  <p class="muted">预约对象是「会员宠物」（客户自己的宠物），服务端会校验这只宠物确实属于该客户。</p>
+  <form method="post">
+    <p><label>客户<br>
+      <select name="customer_id" required style="width:100%">
+        {% for c in customers %}
+        <option value="{{ c.customer_id }}">#{{ c.customer_id }} {{ c.name }}</option>
+        {% endfor %}
+      </select>
+    </label></p>
+    <p><label>宠物（会员宠物）<br>
+      <select name="member_pet_id" required style="width:100%">
+        {% for p in pets %}
+        <option value="{{ p.member_pet_id }}">#{{ p.member_pet_id }} {{ p.customer_name }} 的「{{ p.name }}」（{{ p.species }}·{{ p.breed }}·{{ p.size }}）</option>
+        {% endfor %}
+      </select>
+    </label></p>
+    <p><label>服务<br>
+      <select name="service_type" style="width:100%">
+        {% for s in ['洗澡','美容','寄养','疫苗','体检'] %}<option value="{{ s }}">{{ s }}</option>{% endfor %}
+      </select>
+    </label></p>
+    <p><label>预约时间（YYYY-MM-DD HH:MM:SS）<br>
+      <input name="appt_time" required style="width:100%" placeholder="2026-12-25 10:00:00"></label></p>
+    <p><label>备注<br><input name="note" style="width:100%"></label></p>
+    <button type="submit">提交预约</button>
+    <a class="btn ghost" href="{{ url_for('appointments') }}">返回</a>
+  </form>
+</div>
+{% endblock %}

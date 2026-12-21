@@ -111,18 +111,20 @@ def dashboard():
     return render_template("dashboard.html", stat=svc.dashboard(current_user()))
 
 
-# ----------------------------- 宠物 -----------------------------
+# ----------------------------- 在售宠物 -----------------------------
 @app.route("/pets")
 @login_required
 def pets():
     rows = svc.list_pets(current_user(),
                          status=request.args.get("status") or None,
                          species=request.args.get("species") or None,
+                         size=request.args.get("size") or None,
                          keyword=request.args.get("keyword") or None)
-    return render_template("list_page.html", title="宠物档案", rows=rows,
+    return render_template("list_page.html", title="在售宠物档案（门店出售）", rows=rows,
                            columns=[("pet_id", "编号"), ("name", "名称"), ("species", "物种"),
-                                    ("breed", "品种"), ("age_month", "月龄"), ("gender", "性别"),
-                                    ("price", "价格"), ("health_status", "健康状况"), ("status", "状态")],
+                                    ("breed", "品种"), ("size", "体型"), ("age_month", "月龄"),
+                                    ("gender", "性别"), ("price", "价格"),
+                                    ("health_status", "健康状况"), ("status", "状态")],
                            table="pet")
 
 
@@ -134,11 +136,37 @@ def pet_new():
         svc.create_pet(current_user(), request.form)
         flash("宠物已录入，描述向量已同步写入 SeekDB", "ok")
         return redirect(url_for("pets"))
-    return render_template("form_page.html", title="录入宠物",
+    return render_template("form_page.html", title="录入在售宠物",
                            fields=[("name", "名称", "text"), ("species", "物种(犬/猫/其他)", "text"),
-                                   ("breed", "品种", "text"), ("age_month", "月龄", "number"),
+                                   ("breed", "品种", "text"), ("size", "体型(小型/中型/大型)", "text"),
+                                   ("age_month", "月龄", "number"),
                                    ("gender", "性别(公/母)", "text"), ("price", "价格", "number"),
-                                   ("description", "描述（用于语义检索）", "textarea")])
+                                   ("description", "描述（用于语义检索，建议写清体型/性格/适用人群）", "textarea")])
+
+
+# ----------------------------- 会员宠物（客户自己的宠物） -----------------------------
+@app.route("/member-pets")
+@login_required
+def member_pets():
+    rows = svc.list_member_pets(current_user(), customer_id=request.args.get("customer_id") or None)
+    return render_template("list_page.html", title="会员宠物档案（客户自己的宠物，接受服务预约）", rows=rows,
+                           columns=[("member_pet_id", "编号"), ("customer_id", "客户编号"),
+                                    ("customer_name", "主人"), ("name", "宠物名"),
+                                    ("species", "物种"), ("breed", "品种"), ("size", "体型"),
+                                    ("age_month", "月龄"), ("gender", "性别"), ("note", "备注")],
+                           table="member_pet")
+
+
+@app.route("/member-pets/new", methods=["GET", "POST"])
+@login_required
+def member_pet_new():
+    require(current_user(), "member_pet:write")
+    if request.method == "POST":
+        svc.create_member_pet(current_user(), request.form)
+        flash("会员宠物已登记（该宠物现在可以预约到店服务）", "ok")
+        return redirect(url_for("member_pets"))
+    customers = svc.list_customers(current_user())
+    return render_template("member_pet_new.html", customers=customers)
 
 
 @app.route("/pets/<int:pid>/status", methods=["POST"])
@@ -197,13 +225,15 @@ def goods_delete(gid):
 @login_required
 def customers():
     rows = svc.list_customers(current_user())
-    cols = [("customer_id", "编号"), ("name", "姓名"), ("level", "等级"), ("points", "积分")]
+    cols = [("customer_id", "编号"), ("name", "姓名"), ("points", "积分"),
+            ("total_spent", "累计消费"), ("redeemable", "可兑猫条")]
     if current_user()["role"] == "admin":
         cols.insert(2, ("phone", "手机号（管理员可见）"))
         cols.append(("owner_staff", "归属店员"))
     else:
         cols.insert(2, ("phone_masked", "手机号（脱敏）"))
-    return render_template("list_page.html", title="客户档案", rows=rows, columns=cols, table="customer")
+    return render_template("list_page.html", title="客户档案（统一会员制，办卡免费）", rows=rows,
+                           columns=cols, table="customer")
 
 
 @app.route("/customers/new", methods=["GET", "POST"])
@@ -211,11 +241,10 @@ def customers():
 def customer_new():
     if request.method == "POST":
         svc.create_customer(current_user(), request.form)
-        flash("客户已登记", "ok")
+        flash("客户已登记（自动开卡为会员，积分从 0 开始累计）", "ok")
         return redirect(url_for("customers"))
-    return render_template("form_page.html", title="登记客户",
-                           fields=[("name", "姓名", "text"), ("phone", "手机号（11 位）", "text"),
-                                   ("level", "等级(普通/银卡/金卡)", "text")])
+    return render_template("form_page.html", title="登记客户（免费办卡成为会员）",
+                           fields=[("name", "姓名", "text"), ("phone", "手机号（11 位）", "text")])
 
 
 @app.route("/customers/<int:cid>/delete", methods=["POST"])
@@ -231,10 +260,11 @@ def customer_delete(cid):
 @login_required
 def appointments():
     rows = svc.list_appointments(current_user())
-    return render_template("list_page.html", title="服务预约", rows=rows,
+    return render_template("list_page.html", title="服务预约（对象是会员宠物，不是待售宠物）", rows=rows,
                            columns=[("appt_id", "编号"), ("appt_time", "时间"), ("customer_name", "客户"),
-                                    ("pet_name", "宠物"), ("breed", "品种"), ("service_type", "服务"),
-                                    ("status", "状态"), ("staff_name", "接待店员")],
+                                    ("pet_name", "宠物"), ("breed", "品种"), ("size", "体型"),
+                                    ("service_type", "服务"), ("status", "状态"),
+                                    ("staff_name", "接待店员")],
                            table="appointment")
 
 
@@ -243,13 +273,41 @@ def appointments():
 def appointment_new():
     if request.method == "POST":
         svc.create_appointment(current_user(), request.form)
-        flash("预约已创建（已校验宠物存在性与时间冲突）", "ok")
+        flash("预约已创建（已校验宠物归属与时间冲突）", "ok")
         return redirect(url_for("appointments"))
-    return render_template("form_page.html", title="创建预约",
-                           fields=[("customer_id", "客户编号", "number"), ("pet_id", "宠物编号", "number"),
-                                   ("service_type", "服务(洗澡/美容/寄养/疫苗/体检)", "text"),
-                                   ("appt_time", "预约时间(YYYY-MM-DD HH:MM:SS)", "text"),
-                                   ("note", "备注", "text")])
+    customers = svc.list_customers(current_user())
+    pets = svc.list_member_pets(current_user())
+    return render_template("appointment_new.html", customers=customers, pets=pets)
+
+
+@app.route("/appointments/<int:aid>/status", methods=["POST"])
+@login_required
+def appointment_status(aid):
+    svc.update_appointment_status(current_user(), aid, request.form.get("status"))
+    flash("预约状态已更新", "ok")
+    return redirect(url_for("appointments"))
+
+
+# ----------------------------- 积分兑换 -----------------------------
+@app.route("/points")
+@login_required
+def points():
+    from .config import POINTS_PER_YUAN, REDEEM_GOODS_NAME, REDEEM_POINTS
+    rows = svc.list_customers(current_user())
+    reds = svc.list_redemptions(current_user())
+    return render_template("points.html", rows=rows, redemptions=reds,
+                           per_points=REDEEM_POINTS, goods_name=REDEEM_GOODS_NAME,
+                           per_yuan=POINTS_PER_YUAN)
+
+
+@app.route("/points/redeem", methods=["POST"])
+@login_required
+def points_redeem():
+    from .config import REDEEM_GOODS_NAME, REDEEM_POINTS
+    cost = svc.redeem_points(current_user(), request.form.get("customer_id"),
+                             request.form.get("times") or 1)
+    flash(f"兑换成功：扣减 {cost} 积分，已发放 {REDEEM_GOODS_NAME}（库存同步扣减）", "ok")
+    return redirect(url_for("points"))
 
 
 # ----------------------------- 订单 -----------------------------
@@ -257,11 +315,12 @@ def appointment_new():
 @login_required
 def orders():
     rows = svc.list_orders(current_user())
-    return render_template("list_page.html", title="订单", rows=rows,
-                           columns=[("order_id", "订单号"), ("customer_name", "客户"),
+    return render_template("list_page.html", title="订单（全部订单）", rows=rows,
+                           columns=[("order_id", "编号"), ("customer_name", "客户"),
                                     ("staff_name", "开单店员"), ("total_amount", "金额"),
-                                    ("item_kinds", "品类数"), ("total_qty", "总件数"),
-                                    ("status", "状态"), ("created_at", "下单时间")],
+                                    ("points_earned", "本单积分"), ("item_kinds", "品类数"),
+                                    ("total_qty", "总件数"), ("status", "状态"),
+                                    ("created_at", "下单时间")],
                            table="order")
 
 
@@ -275,12 +334,13 @@ def order_new():
                 items.append({"goods_id": gid, "qty": qty})
         try:
             order_id, total = svc.create_order(current_user(), request.form.get("customer_id"), items)
-            flash(f"下单成功：订单 {order_id}，金额 {total} 元，库存已扣减", "ok")
+            flash(f"下单成功：订单 {order_id}，金额 {total} 元，库存已扣减，收款后按 1 元 10 积分入账", "ok")
             return redirect(url_for("order_detail", oid=order_id))
         except svc.AppError as e:
             flash(str(e), "error")
     goods = svc.list_goods(current_user())
-    return render_template("order_new.html", goods=goods)
+    customers = svc.list_customers(current_user())
+    return render_template("order_new.html", goods=goods, customers=customers)
 
 
 @app.route("/orders/<int:oid>")

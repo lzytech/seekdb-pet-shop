@@ -5,53 +5,75 @@
 
 {% if table == 'pet' %}
 <form class="row" method="get" style="margin-bottom:12px;">
-  <input name="keyword" placeholder="名称/品种模糊查询" value="{{ request.args.get('keyword','') }}">
+  <input name="keyword" placeholder="名称 / 品种 / 体型（如「大型犬」）" value="{{ request.args.get('keyword','') }}" style="min-width:240px">
   <select name="species">
     <option value="">全部物种</option>
-    <option value="犬">犬</option><option value="猫">猫</option><option value="其他">其他</option>
+    <option value="犬" {% if request.args.get('species')=='犬' %}selected{% endif %}>犬</option>
+    <option value="猫" {% if request.args.get('species')=='猫' %}selected{% endif %}>猫</option>
+    <option value="其他" {% if request.args.get('species')=='其他' %}selected{% endif %}>其他</option>
+  </select>
+  <select name="size">
+    <option value="">全部体型</option>
+    {% for s in ['小型','中型','大型'] %}
+    <option value="{{ s }}" {% if request.args.get('size')==s %}selected{% endif %}>{{ s }}</option>
+    {% endfor %}
   </select>
   <select name="status">
     <option value="">全部状态</option>
-    <option value="在售">在售</option><option value="已预订">已预订</option><option value="已售出">已售出</option>
+    {% for s in ['在售','已预订','已售出'] %}
+    <option value="{{ s }}" {% if request.args.get('status')==s %}selected{% endif %}>{{ s }}</option>
+    {% endfor %}
   </select>
   <button class="ghost" type="submit">查询</button>
   {% if user.role == 'admin' %}<a class="btn" href="{{ url_for('pet_new') }}">+ 录入宠物</a>{% endif %}
   <a class="btn ghost" href="{{ url_for('search') }}?target=pet">语义检索</a>
+  <span class="muted">共 {{ rows|length }} 只（这里只列门店待售宠物，客户自己的宠物在「会员宠物」）</span>
 </form>
 {% elif table == 'goods' %}
 <form class="row" method="get" style="margin-bottom:12px;">
   <input name="keyword" placeholder="商品名称" value="{{ request.args.get('keyword','') }}">
   <select name="category">
     <option value="">全部品类</option>
-    {% for c in ['主粮','零食','玩具','用品','药品'] %}<option value="{{ c }}">{{ c }}</option>{% endfor %}
+    {% for c in ['主粮','零食','玩具','用品','药品'] %}<option value="{{ c }}" {% if request.args.get('category')==c %}selected{% endif %}>{{ c }}</option>{% endfor %}
   </select>
   <button class="ghost" type="submit">查询</button>
   {% if user.role == 'admin' %}<a class="btn" href="{{ url_for('goods_new') }}">+ 新增商品</a>{% endif %}
   <a class="btn ghost" href="{{ url_for('search') }}?target=goods">语义检索</a>
+  <span class="muted">共 {{ rows|length }} 种</span>
+</form>
+{% elif table == 'member_pet' %}
+<form class="row" method="get" style="margin-bottom:12px;">
+  <input name="customer_id" type="number" placeholder="按客户编号筛选" value="{{ request.args.get('customer_id','') }}">
+  <button class="ghost" type="submit">筛选</button>
+  <a class="btn" href="{{ url_for('member_pet_new') }}">+ 登记会员宠物</a>
+  <span class="muted">共 {{ rows|length }} 只；会员宠物有主人、不售卖，只有它们能做洗澡/美容/寄养预约</span>
 </form>
 {% elif table == 'customer' %}
 <div class="row" style="margin-bottom:12px;">
   <a class="btn" href="{{ url_for('customer_new') }}">+ 登记客户</a>
-  <span class="muted">店员账号读取的是脱敏视图 v_customer_public，手机号中间四位被隐藏</span>
+  <a class="btn ghost" href="{{ url_for('points') }}">积分兑换</a>
+  <span class="muted">统一会员制，办卡免费；消费 1 元 = 10 积分，500 积分兑换 1 包猫条。店员账号读的是脱敏视图 v_customer_public，手机号中间四位被隐藏。共 {{ rows|length }} 位</span>
 </div>
 {% elif table == 'appointment' %}
 <div class="row" style="margin-bottom:12px;">
   <a class="btn" href="{{ url_for('appointment_new') }}">+ 创建预约</a>
+  <span class="muted">共 {{ rows|length }} 条；状态流转：待确认 → 已确认 → 已完成，任一阶段可取消（店长和店员都能改）</span>
 </div>
 {% elif table == 'order' %}
 <div class="row" style="margin-bottom:12px;">
   <a class="btn" href="{{ url_for('order_new') }}">+ 新建订单</a>
+  <span class="muted">共 {{ rows|length }} 条，全部显示（不截断）</span>
 </div>
 {% endif %}
 
 <table>
   <tr>
-    {% for key, label in columns %}<th>{{ label }}</th>{% endfor %}
-    {% if table in ['pet','goods','customer','order'] %}<th>操作</th>{% endif %}
+    {% for col in columns %}<th>{{ col[1] }}</th>{% endfor %}
+    {% if table in ['pet','goods','customer','order','appointment'] %}<th>操作</th>{% endif %}
   </tr>
   {% for r in rows %}
   <tr>
-    {% for key, label in columns %}<td>{{ r[key] if r[key] is not none else '-' }}</td>{% endfor %}
+    {% for col in columns %}<td>{{ r[col[0]] if r[col[0]] is not none else '-' }}</td>{% endfor %}
     {% if table == 'pet' %}
     <td>
       <form class="inline" method="post" action="{{ url_for('pet_status', pid=r.pet_id) }}">
@@ -79,12 +101,23 @@
     </td>
     {% elif table == 'customer' %}
     <td>
+      <a class="btn ghost" href="{{ url_for('member_pets') }}?customer_id={{ r.customer_id }}">宠物</a>
       {% if user.role == 'admin' %}
       <form class="inline" method="post" action="{{ url_for('customer_delete', cid=r.customer_id) }}"
             onsubmit="return confirm('确认删除该客户？')">
         <button class="danger" type="submit">删除</button>
       </form>
       {% else %}<span class="muted">无删除权限</span>{% endif %}
+    </td>
+    {% elif table == 'appointment' %}
+    <td>
+      <form class="inline" method="post" action="{{ url_for('appointment_status', aid=r.appt_id) }}">
+        <select name="status" onchange="this.form.submit()">
+          {% for s in ['待确认','已确认','已完成','已取消'] %}
+          <option value="{{ s }}" {% if r.status == s %}selected{% endif %}>{{ s }}</option>
+          {% endfor %}
+        </select>
+      </form>
     </td>
     {% elif table == 'order' %}
     <td>

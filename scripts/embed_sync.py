@@ -14,24 +14,28 @@ from app.db import query, transaction
 from app.embedding import embed_texts, to_sql_vector
 
 SPECS = [
-    ("pet", "pet_id", "species", "breed", "description"),
-    ("goods", "goods_id", "category", None, "description"),
+    # table, 主键, 品类字段, 品种字段, 体型字段(可选), 描述字段
+    ("pet", "pet_id", "species", "breed", "size", "description"),
+    ("goods", "goods_id", "category", None, None, "description"),
 ]
 
 
 def main(rebuild: bool):
-    for table, pk, cat_field, breed_field, desc_field in SPECS:
+    for table, pk, cat_field, breed_field, size_field, desc_field in SPECS:
         where = "" if rebuild else f" WHERE {desc_field}_vec IS NULL"
         rows = query("admin", f"SELECT {pk} AS id, {cat_field} AS cat, "
                               + (f"{breed_field} AS breed, " if breed_field else "")
+                              + (f"{size_field} AS size, " if size_field else "")
                               + f"{desc_field} AS descr FROM {table}{where}")
         if not rows:
             print(f"[{table}] 无需要处理的记录")
             continue
         texts = []
         for r in rows:
-            prefix = f"{r['cat']}{r.get('breed') or ''}，"
-            texts.append(prefix + r["descr"])
+            prefix = f"{r['cat']}{r.get('breed') or ''}"
+            if r.get("size"):
+                prefix += f"（{r['size']}）"
+            texts.append(prefix + "，" + r["descr"])
         print(f"[{table}] 编码 {len(texts)} 条 ...")
         vecs = embed_texts(texts)
         with transaction("admin") as c, c.cursor() as cur:

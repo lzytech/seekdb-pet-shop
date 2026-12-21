@@ -23,6 +23,13 @@ CLIP_MODEL = os.getenv("CLIP_MODEL", "openai/clip-vit-base-patch32")
 CLIP_DIM = 512           # CLIP ViT-B/32 投影维度
 IMAGE_TOP_K = 30         # 以图搜图的候选数（先按图片召回，再按宠物去重）
 
+# ---------------- 会员积分规则（统一会员制，办卡免费，无等级） ----------------
+POINTS_PER_YUAN = 10        # 消费 1 元累计 10 积分
+REDEEM_POINTS = 500         # 500 积分兑换
+REDEEM_GOODS_ID = 5         # 兑换物：猫条 混合口味 30支
+REDEEM_GOODS_NAME = "猫条 混合口味 30支"
+REDEEM_QTY = 1              # 每次兑换 1 包
+
 # ---------------- 混合检索参数 ----------------
 VEC_TOP_K = 30          # 向量召回候选数
 FTS_TOP_K = 30          # 全文召回候选数
@@ -33,18 +40,22 @@ W_FTS = 0.4             # BM25 分数权重
 PERMISSIONS = {
     "admin": {
         "pet:read", "pet:write", "pet:delete",
+        "member_pet:read", "member_pet:write",
         "goods:read", "goods:write", "goods:delete",
         "customer:read", "customer:read_private", "customer:write", "customer:delete",
-        "appointment:read", "appointment:write",
+        "appointment:read", "appointment:write", "appointment:update_status",
         "order:read", "order:write", "order:refund",
+        "points:redeem",
         "staff:manage", "stat:read", "search:use",
     },
     "staff": {
         "pet:read", "pet:update_status",
+        "member_pet:read", "member_pet:write",
         "goods:read",
         "customer:read", "customer:write",
-        "appointment:read", "appointment:write",
+        "appointment:read", "appointment:write", "appointment:update_status",
         "order:read", "order:write",
+        "points:redeem",
         "stat:read", "search:use",
     },
 }

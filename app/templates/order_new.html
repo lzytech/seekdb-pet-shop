@@ -2,11 +2,17 @@
 {% block title %}新建订单{% endblock %}
 {% block body %}
 <h1>新建订单（事务演示：主表 + 明细 + 扣库存，任一失败整体回滚）</h1>
-<div class="card" style="max-width:760px;">
+<div class="card" style="max-width:820px;">
   <form method="post">
-    <p><label>客户编号<br><input name="customer_id" type="number" required style="width:100%"></label></p>
+    <p><label>客户<br>
+      <select name="customer_id" required style="width:320px">
+        {% for c in customers %}
+        <option value="{{ c.customer_id }}">#{{ c.customer_id }} {{ c.name }}{% if c.total_spent is defined %}（累计消费 {{ c.total_spent }}，积分 {{ c.points }}）{% endif %}</option>
+        {% endfor %}
+      </select>
+    </label></p>
     <table>
-      <tr><th>商品编号</th><th>名称</th><th>单价</th><th>库存</th><th>数量</th></tr>
+      <tr><th>商品编号</th><th>名称</th><th>单价</th><th>库存</th><th>购买数量</th></tr>
       {% for g in goods %}
       <tr>
         <td>{{ g.goods_id }}<input type="hidden" name="goods_id" value="{{ g.goods_id }}"></td>
@@ -17,7 +23,8 @@
       </tr>
       {% endfor %}
     </table>
-    <p><button type="submit">提交订单</button></p>
+    <p><button type="submit">提交订单</button>
+       <span class="muted">收款后按「1 元 = 10 积分」给该会员累加积分</span></p>
   </form>
 </div>
 {% endblock %}

@@ -1,17 +1,31 @@
 """业务服务层：权限校验 + 事务 + 异常处理 + 智能检索/问答。
 
 所有写操作都在服务端做校验；前端隐藏按钮仅为体验优化，不是安全边界。
+编号策略：业务主键（客户/在售宠物/会员宠物/订单/预约）由应用层在事务内取 MAX+1，
+          保证编号连续可读，不受数据库自增缓存跳号影响。
 """
 import os
 
 import pymysql
 
 from . import db
-from .config import IMAGE_TOP_K
+from .config import (IMAGE_TOP_K, POINTS_PER_YUAN, REDEEM_GOODS_ID, REDEEM_GOODS_NAME,
+                     REDEEM_POINTS, REDEEM_QTY)
 from .db import DbPermissionError
 from .embedding import embed_text, to_sql_vector
 from .security import PermissionDenied, require, verify_password
 from .search import hybrid_search, image_search
+
+SIZES = ("小型", "中型", "大型")
+PET_SIZES_BY_HINT = ("大型", "中型", "小型")
+
+# 预约状态机：只能按业务顺序流转，避免"已完成的预约被改回待确认"
+APPT_FLOW = {
+    "待确认": {"已确认", "已取消"},
+    "已确认": {"已完成", "已取消"},
+    "已完成": set(),
+    "已取消": set(),
+}
 
 
 # ----------------------------- 异常定义 -----------------------------
@@ -70,6 +84,19 @@ def _phone(v):
     return s
 
 
+def _size(v, default="中型"):
+    s = (v or "").strip() or default
+    if s not in SIZES:
+        raise ValidationError("体型只能是 小型/中型/大型")
+    return s
+
+
+def _next_id(cur, table, key):
+    """事务内取号：保证业务编号连续（1,2,3…），不依赖数据库自增缓存。"""
+    cur.execute(f"SELECT COALESCE(MAX({key}), 0) + 1 AS nid FROM {table}")
+    return int(cur.fetchone()["nid"])
+
+
 def _translate_db_error(e):
     """把数据库异常翻译成可展示的业务提示。"""
     if isinstance(e, DbPermissionError):
@@ -84,13 +111,15 @@ def _translate_db_error(e):
                 return ConflictError("用户名已存在")
             if "order_goods" in msg:
                 return ConflictError("同一订单中不允许重复添加同一商品")
+            if "mpet" in msg:
+                return ConflictError("该客户名下已有同名宠物，请换一个名字区分")
             return ConflictError("数据重复，违反唯一性约束")
         if code == 1452:
             return ValidationError("关联数据不存在，请检查客户/宠物/商品编号")
         if code == 1451:
             return ConflictError("该记录被其他业务引用，无法删除")
         if code == 3819:
-            return ValidationError("数据不满足检查约束（如库存不能为负、数量必须大于 0）")
+            return ValidationError("数据不满足检查约束（如库存不能为负、积分不能为负、数量必须大于 0）")
         return ValidationError(f"数据校验失败：{msg[:80]}")
     return AppError(f"数据库操作失败：{e}")
 
@@ -109,11 +138,11 @@ def login(username: str, password: str) -> dict:
             "real_name": row["real_name"], "role": row["role"]}
 
 
-# ----------------------------- 宠物 -----------------------------
-def list_pets(user, status=None, species=None, keyword=None):
+# ----------------------------- 在售宠物（门店出售） -----------------------------
+def list_pets(user, status=None, species=None, size=None, keyword=None):
     require(user, "pet:read")
-    sql = ("SELECT pet_id, name, species, breed, age_month, gender, price, health_status, status, "
-           "description, updated_at FROM pet WHERE 1=1")
+    sql = ("SELECT pet_id, name, species, breed, size, age_month, gender, price, health_status, "
+           "status, description, updated_at FROM pet WHERE 1=1")
     args = []
     if status:
         sql += " AND status=%s"
@@ -121,9 +150,19 @@ def list_pets(user, status=None, species=None, keyword=None):
     if species:
         sql += " AND species=%s"
         args.append(species)
+    if size:
+        sql += " AND size=%s"
+        args.append(size)
     if keyword:
-        sql += " AND (name LIKE %s OR breed LIKE %s)"
-        args += [f"%{keyword}%", f"%{keyword}%"]
+        kw = keyword.strip()
+        conds = ["name LIKE %s", "breed LIKE %s", "size LIKE %s"]
+        args += [f"%{kw}%", f"%{kw}%", f"%{kw}%"]
+        # 支持"大型犬/中型猫"这类口语：关键词里出现体型词时，按体型等值命中
+        hit = next((s for s in PET_SIZES_BY_HINT if s in kw), None)
+        if hit:
+            conds.append("size=%s")
+            args.append(hit)
+        sql += " AND (" + " OR ".join(conds) + ")"
     sql += " ORDER BY pet_id"
     return db.query(user["role"], sql, args)
 
@@ -144,21 +183,22 @@ def create_pet(user, data):
     if species not in ("犬", "猫", "其他"):
         raise ValidationError("物种只能是 犬/猫/其他")
     breed = _text(data.get("breed"), "品种", 50)
+    size = _size(data.get("size"))
     age = _int(data.get("age_month"), "月龄", 0, 300)
     gender = data.get("gender", "公")
     if gender not in ("公", "母"):
         raise ValidationError("性别只能是 公/母")
     price = _decimal(data.get("price"), "价格")
     desc = _text(data.get("description"), "描述", 1000)
-    vec = to_sql_vector(embed_text(f"{species}{breed}，{desc}"))
+    vec = to_sql_vector(embed_text(f"{species}{breed}，{size}，{desc}"))
     try:
         with db.transaction("admin") as c, c.cursor() as cur:
+            new_id = _next_id(cur, "pet", "pet_id")
             cur.execute(
-                "INSERT INTO pet(name, species, breed, age_month, gender, price, status, description, description_vec)"
-                " VALUES(%s,%s,%s,%s,%s,%s,'在售',%s,%s)",
-                (name, species, breed, age, gender, price, desc, vec),
+                "INSERT INTO pet(pet_id, name, species, breed, size, age_month, gender, price, status,"
+                " description, description_vec) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,'在售',%s,%s)",
+                (new_id, name, species, breed, size, age, gender, price, desc, vec),
             )
-            new_id = cur.lastrowid
         return new_id
     except Exception as e:
         raise _translate_db_error(e)
@@ -170,15 +210,17 @@ def update_pet(user, pet_id, data):
     price = _decimal(data.get("price", pet["price"]), "价格")
     desc = _text(data.get("description", pet["description"]), "描述", 1000)
     breed = _text(data.get("breed", pet["breed"]), "品种", 50)
+    size = _size(data.get("size", pet["size"]))
     status = data.get("status", pet["status"])
     if status not in ("在售", "已预订", "已售出"):
         raise ValidationError("状态只能是 在售/已预订/已售出")
-    vec = to_sql_vector(embed_text(f"{pet['species']}{breed}，{desc}"))
+    vec = to_sql_vector(embed_text(f"{pet['species']}{breed}，{size}，{desc}"))
     try:
         with db.transaction("admin") as c, c.cursor() as cur:
             cur.execute(
-                "UPDATE pet SET breed=%s, price=%s, description=%s, description_vec=%s, status=%s WHERE pet_id=%s",
-                (breed, price, desc, vec, status, pet["pet_id"]),
+                "UPDATE pet SET breed=%s, size=%s, price=%s, description=%s, description_vec=%s,"
+                " status=%s WHERE pet_id=%s",
+                (breed, size, price, desc, vec, status, pet["pet_id"]),
             )
         return True
     except Exception as e:
@@ -208,14 +250,65 @@ def delete_pet(user, pet_id):
     pid = _int(pet_id, "宠物编号", 1)
     try:
         with db.transaction("admin") as c, c.cursor() as cur:
-            cur.execute("SELECT COUNT(*) AS n FROM appointment WHERE pet_id=%s", (pid,))
+            cur.execute("SELECT COUNT(*) AS n FROM pet_image WHERE pet_id=%s", (pid,))
             if cur.fetchone()["n"]:
-                raise ConflictError("该宠物存在预约记录，不能直接删除（保护业务数据完整性）")
+                raise ConflictError("该宠物已登记门店图片，删除前请先清理图片向量（保护检索数据一致性）")
             n = cur.execute("DELETE FROM pet WHERE pet_id=%s", (pid,))
             if n == 0:
                 raise NotFoundError("宠物不存在")
         return True
     except (ConflictError, NotFoundError):
+        raise
+    except Exception as e:
+        raise _translate_db_error(e)
+
+
+# ----------------------------- 会员宠物（客户自己的宠物，服务对象） -----------------------------
+def list_member_pets(user, customer_id=None):
+    require(user, "member_pet:read")
+    sql = """
+    SELECT m.member_pet_id, m.customer_id, c.name AS customer_name,
+           m.name, m.species, m.breed, m.size, m.age_month, m.gender, m.note
+    FROM member_pet m
+    JOIN customer c ON c.customer_id = m.customer_id
+    WHERE 1=1
+    """
+    args = []
+    if customer_id:
+        sql += " AND m.customer_id=%s"
+        args.append(_int(customer_id, "客户编号", 1))
+    sql += " ORDER BY m.member_pet_id"
+    return db.query(user["role"], sql, args)
+
+
+def create_member_pet(user, data):
+    """登记会员宠物：必须挂在已存在的客户名下，同一客户下名字不能重复。"""
+    require(user, "member_pet:write")
+    customer_id = _int(data.get("customer_id"), "客户编号", 1)
+    name = _text(data.get("name"), "宠物名字", 50)
+    species = data.get("species")
+    if species not in ("犬", "猫", "其他"):
+        raise ValidationError("物种只能是 犬/猫/其他")
+    breed = _text(data.get("breed"), "品种", 50)
+    size = _size(data.get("size"))
+    age = _int(data.get("age_month") or 0, "月龄", 0, 400)
+    gender = data.get("gender", "公")
+    if gender not in ("公", "母"):
+        raise ValidationError("性别只能是 公/母")
+    note = _text(data.get("note"), "备注", 255, required=False)
+    try:
+        with db.transaction(user["role"]) as c, c.cursor() as cur:
+            cur.execute("SELECT customer_id FROM customer WHERE customer_id=%s", (customer_id,))
+            if not cur.fetchone():
+                raise NotFoundError("客户不存在，请先登记客户")
+            new_id = _next_id(cur, "member_pet", "member_pet_id")
+            cur.execute(
+                "INSERT INTO member_pet(member_pet_id, customer_id, name, species, breed, size,"
+                " age_month, gender, note) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+                (new_id, customer_id, name, species, breed, size, age, gender, note),
+            )
+        return new_id
+    except (NotFoundError, ValidationError):
         raise
     except Exception as e:
         raise _translate_db_error(e)
@@ -248,12 +341,13 @@ def create_goods(user, data):
     vec = to_sql_vector(embed_text(f"{category} {name}。{desc}"))
     try:
         with db.transaction("admin") as c, c.cursor() as cur:
+            new_id = _next_id(cur, "goods", "goods_id")
             cur.execute(
-                "INSERT INTO goods(name, category, price, stock, status, description, description_vec)"
-                " VALUES(%s,%s,%s,%s,'在售',%s,%s)",
-                (name, category, price, stock, desc, vec),
+                "INSERT INTO goods(goods_id, name, category, price, stock, status, description,"
+                " description_vec) VALUES(%s,%s,%s,%s,%s,'在售',%s,%s)",
+                (new_id, name, category, price, stock, desc, vec),
             )
-            return cur.lastrowid
+        return new_id
     except Exception as e:
         raise _translate_db_error(e)
 
@@ -273,8 +367,8 @@ def update_goods(user, goods_id, data):
     try:
         with db.transaction("admin") as c, c.cursor() as cur:
             cur.execute(
-                "UPDATE goods SET name=%s, category=%s, price=%s, stock=%s, description=%s, description_vec=%s"
-                " WHERE goods_id=%s",
+                "UPDATE goods SET name=%s, category=%s, price=%s, stock=%s, description=%s,"
+                " description_vec=%s WHERE goods_id=%s",
                 (name, category, price, stock, desc, vec, gid),
             )
         return True
@@ -300,13 +394,18 @@ def delete_goods(user, goods_id):
         raise _translate_db_error(e)
 
 
-# ----------------------------- 客户 -----------------------------
+# ----------------------------- 客户（统一会员制） -----------------------------
 def list_customers(user):
     require(user, "customer:read")
     if user["role"] == "admin":
-        sql = ("SELECT c.customer_id, c.name, c.phone, c.level, c.points, s.real_name AS owner_staff, "
-               "c.created_at FROM customer c LEFT JOIN staff_user s ON s.user_id=c.owner_staff_id "
-               "ORDER BY c.customer_id")
+        sql = """
+        SELECT c.customer_id, c.name, c.phone, c.points,
+               v.redeemable, v.total_spent, s.real_name AS owner_staff
+        FROM customer c
+        JOIN v_customer_public v ON v.customer_id = c.customer_id
+        LEFT JOIN staff_user s ON s.user_id = c.owner_staff_id
+        ORDER BY c.customer_id
+        """
         return db.query("admin", sql)
     # 店员：只读脱敏视图，看不到完整手机号
     return db.query("staff", "SELECT * FROM v_customer_public ORDER BY customer_id")
@@ -316,16 +415,15 @@ def create_customer(user, data):
     require(user, "customer:write")
     name = _text(data.get("name"), "客户姓名", 50)
     phone = _phone(data.get("phone"))
-    level = data.get("level", "普通")
-    if level not in ("普通", "银卡", "金卡"):
-        raise ValidationError("等级只能是 普通/银卡/金卡")
     try:
         with db.transaction(user["role"]) as c, c.cursor() as cur:
+            new_id = _next_id(cur, "customer", "customer_id")
             cur.execute(
-                "INSERT INTO customer(name, phone, level, points, owner_staff_id) VALUES(%s,%s,%s,%s,%s)",
-                (name, phone, level, 0, user["user_id"]),
+                "INSERT INTO customer(customer_id, name, phone, points, owner_staff_id)"
+                " VALUES(%s,%s,%s,0,%s)",
+                (new_id, name, phone, user["user_id"]),
             )
-            return cur.lastrowid
+        return new_id
     except Exception as e:
         raise _translate_db_error(e)
 
@@ -335,9 +433,12 @@ def delete_customer(user, customer_id):
     cid = _int(customer_id, "客户编号", 1)
     try:
         with db.transaction("admin") as c, c.cursor() as cur:
-            cur.execute("SELECT COUNT(*) AS n FROM orders WHERE customer_id=%s", (cid,))
-            if cur.fetchone()["n"]:
-                raise ConflictError("该客户存在订单记录，不能删除")
+            for table, col, label in (("orders", "customer_id", "订单"),
+                                      ("appointment", "customer_id", "预约"),
+                                      ("member_pet", "customer_id", "会员宠物")):
+                cur.execute(f"SELECT COUNT(*) AS n FROM {table} WHERE {col}=%s", (cid,))
+                if cur.fetchone()["n"]:
+                    raise ConflictError(f"该客户存在{label}记录，不能删除")
             n = cur.execute("DELETE FROM customer WHERE customer_id=%s", (cid,))
             if n == 0:
                 raise NotFoundError("客户不存在")
@@ -348,27 +449,28 @@ def delete_customer(user, customer_id):
         raise _translate_db_error(e)
 
 
-# ----------------------------- 预约 -----------------------------
+# ----------------------------- 预约（对象是会员宠物） -----------------------------
 def list_appointments(user):
     require(user, "appointment:read")
     sql = """
-    SELECT a.appt_id, a.appt_time, a.service_type, a.status, a.note,
-           c.name AS customer_name, p.name AS pet_name, p.breed,
+    SELECT a.appt_id, a.appt_time, a.service_type, a.status, a.note, a.staff_id,
+           c.customer_id, c.name AS customer_name,
+           m.name AS pet_name, m.species AS pet_species, m.breed, m.size,
            s.real_name AS staff_name
     FROM appointment a
     JOIN customer c   ON c.customer_id = a.customer_id
-    JOIN pet p        ON p.pet_id = a.pet_id
+    JOIN member_pet m ON m.member_pet_id = a.member_pet_id
     JOIN staff_user s ON s.user_id = a.staff_id
-    ORDER BY a.appt_time
+    ORDER BY a.appt_time, a.appt_id
     """
     return db.query(user["role"], sql)
 
 
 def create_appointment(user, data):
-    """事务示例：校验客户/宠物归属、时间冲突，再写预约。"""
+    """事务示例：校验会员宠物归属、时间冲突，再写预约。"""
     require(user, "appointment:write")
     customer_id = _int(data.get("customer_id"), "客户编号", 1)
-    pet_id = _int(data.get("pet_id"), "宠物编号", 1)
+    member_pet_id = _int(data.get("member_pet_id"), "会员宠物编号", 1)
     service = data.get("service_type")
     if service not in ("洗澡", "美容", "寄养", "疫苗", "体检"):
         raise ValidationError("服务类型不合法")
@@ -379,25 +481,57 @@ def create_appointment(user, data):
             cur.execute("SELECT customer_id FROM customer WHERE customer_id=%s", (customer_id,))
             if not cur.fetchone():
                 raise NotFoundError("客户不存在")
-            cur.execute("SELECT pet_id, status FROM pet WHERE pet_id=%s", (pet_id,))
-            pet = cur.fetchone()
-            if not pet:
-                raise NotFoundError("宠物不存在")
-            if pet["status"] == "已售出":
-                raise ValidationError("已售出的宠物不再接受到店预约")
             cur.execute(
-                "SELECT COUNT(*) AS n FROM appointment WHERE pet_id=%s AND appt_time=%s AND status<>'已取消'",
-                (pet_id, appt_time),
+                "SELECT member_pet_id, customer_id, name FROM member_pet WHERE member_pet_id=%s",
+                (member_pet_id,),
+            )
+            mp = cur.fetchone()
+            if not mp:
+                raise NotFoundError("会员宠物不存在，请先在该客户名下登记宠物")
+            if mp["customer_id"] != customer_id:
+                raise ValidationError(
+                    f"宠物《{mp['name']}》不属于客户 {customer_id}，预约人宠必须一致")
+            cur.execute(
+                "SELECT COUNT(*) AS n FROM appointment WHERE member_pet_id=%s AND appt_time=%s"
+                " AND status<>'已取消'",
+                (member_pet_id, appt_time),
             )
             if cur.fetchone()["n"]:
                 raise ConflictError("该宠物在同一时间已有预约，请更换时间")
+            new_id = _next_id(cur, "appointment", "appt_id")
             cur.execute(
-                "INSERT INTO appointment(customer_id, pet_id, staff_id, service_type, appt_time, status, note)"
-                " VALUES(%s,%s,%s,%s,%s,'待确认',%s)",
-                (customer_id, pet_id, user["user_id"], service, appt_time, note),
+                "INSERT INTO appointment(appt_id, customer_id, member_pet_id, staff_id, service_type,"
+                " appt_time, status, note) VALUES(%s,%s,%s,%s,%s,%s,'待确认',%s)",
+                (new_id, customer_id, member_pet_id, user["user_id"], service, appt_time, note),
             )
-            return cur.lastrowid
+        return new_id
     except (NotFoundError, ValidationError, ConflictError):
+        raise
+    except Exception as e:
+        raise _translate_db_error(e)
+
+
+def update_appointment_status(user, appt_id, status):
+    """店员/店长都可以推进预约状态：待确认 → 已确认 → 已完成，任一阶段可取消。"""
+    require(user, "appointment:update_status")
+    aid = _int(appt_id, "预约编号", 1)
+    if status not in APPT_FLOW:
+        raise ValidationError("预约状态只能是 待确认/已确认/已完成/已取消")
+    try:
+        with db.transaction(user["role"]) as c, c.cursor() as cur:
+            cur.execute("SELECT status FROM appointment WHERE appt_id=%s", (aid,))
+            row = cur.fetchone()
+            if not row:
+                raise NotFoundError("预约不存在")
+            old = row["status"]
+            if status == old:
+                return True
+            if status not in APPT_FLOW[old]:
+                raise ConflictError(f"预约状态不能从「{old}」直接改为「{status}」"
+                                    f"（允许：{'/'.join(sorted(APPT_FLOW[old])) or '无，已是终态'}）")
+            cur.execute("UPDATE appointment SET status=%s WHERE appt_id=%s", (status, aid))
+        return True
+    except (NotFoundError, ConflictError, ValidationError):
         raise
     except Exception as e:
         raise _translate_db_error(e)
@@ -405,17 +539,19 @@ def create_appointment(user, data):
 
 # ----------------------------- 订单（事务重点） -----------------------------
 def list_orders(user):
+    """订单列表：返回全部订单（不截断），由页面显示总条数。"""
     require(user, "order:read")
     sql = """
-    SELECT o.order_id, o.total_amount, o.status, o.created_at,
+    SELECT o.order_id, o.total_amount, o.points_earned, o.status, o.created_at,
            c.name AS customer_name, s.real_name AS staff_name,
            COUNT(i.item_id) AS item_kinds,
-           SUM(i.qty)       AS total_qty
+           COALESCE(SUM(i.qty), 0) AS total_qty
     FROM orders o
     JOIN customer c   ON c.customer_id = o.customer_id
     JOIN staff_user s ON s.user_id = o.staff_id
     LEFT JOIN order_item i ON i.order_id = o.order_id
-    GROUP BY o.order_id, o.total_amount, o.status, o.created_at, c.name, s.real_name
+    GROUP BY o.order_id, o.total_amount, o.points_earned, o.status, o.created_at,
+             c.name, s.real_name
     ORDER BY o.order_id DESC
     """
     return db.query(user["role"], sql)
@@ -453,11 +589,12 @@ def create_order(user, customer_id, items):
                 total += float(g["price"]) * qty
                 lines.append((gid, qty, float(g["price"])))
 
+            order_id = _next_id(cur, "orders", "order_id")
             cur.execute(
-                "INSERT INTO orders(customer_id, staff_id, total_amount, status) VALUES(%s,%s,%s,'待支付')",
-                (cid, user["user_id"], round(total, 2)),
+                "INSERT INTO orders(order_id, customer_id, staff_id, total_amount, points_earned,"
+                " status) VALUES(%s,%s,%s,%s,0,'待支付')",
+                (order_id, cid, user["user_id"], round(total, 2)),
             )
-            order_id = cur.lastrowid
             for gid, qty, price in lines:
                 # 带条件的原子扣减：库存不足时影响 0 行，直接回滚整单
                 affected = cur.execute(
@@ -485,7 +622,7 @@ def order_detail(user, order_id):
     require(user, "order:read")
     oid = _int(order_id, "订单编号", 1)
     head = db.query_one(user["role"], """
-        SELECT o.order_id, o.total_amount, o.status, o.created_at,
+        SELECT o.order_id, o.total_amount, o.points_earned, o.status, o.created_at,
                c.name AS customer_name, s.real_name AS staff_name
         FROM orders o
         JOIN customer c   ON c.customer_id = o.customer_id
@@ -503,23 +640,91 @@ def order_detail(user, order_id):
 
 
 def pay_order(user, order_id):
+    """收款：订单置为已支付，并按「消费 1 元 = 10 积分」给客户加积分。"""
     require(user, "order:write")
     oid = _int(order_id, "订单编号", 1)
     try:
         with db.transaction(user["role"]) as c, c.cursor() as cur:
-            cur.execute("SELECT status FROM orders WHERE order_id=%s", (oid,))
+            cur.execute("SELECT status, total_amount, customer_id FROM orders WHERE order_id=%s", (oid,))
             row = cur.fetchone()
             if not row:
                 raise NotFoundError("订单不存在")
             if row["status"] != "待支付":
                 raise ConflictError(f"订单当前状态为 {row['status']}，不能重复支付")
-            cur.execute("UPDATE orders SET status='已支付' WHERE order_id=%s", (oid,))
+            earned = int(float(row["total_amount"]) * POINTS_PER_YUAN)
             cur.execute(
-                "UPDATE customer c JOIN orders o ON o.customer_id=c.customer_id "
-                "SET c.points = c.points + FLOOR(o.total_amount) WHERE o.order_id=%s", (oid,)
+                "UPDATE orders SET status='已支付', points_earned=%s WHERE order_id=%s",
+                (earned, oid),
             )
-        return True
+            cur.execute(
+                "UPDATE customer SET points = points + %s WHERE customer_id=%s",
+                (earned, row["customer_id"]),
+            )
+        return earned
     except (NotFoundError, ConflictError):
+        raise
+    except Exception as e:
+        raise _translate_db_error(e)
+
+
+# ----------------------------- 积分兑换 -----------------------------
+def list_redemptions(user, customer_id=None):
+    require(user, "customer:read")
+    sql = """
+    SELECT r.redemption_id, r.customer_id, c.name AS customer_name,
+           g.name AS goods_name, r.qty, r.points_cost, s.real_name AS staff_name, r.created_at
+    FROM points_redemption r
+    JOIN customer c   ON c.customer_id = r.customer_id
+    JOIN goods g      ON g.goods_id = r.goods_id
+    JOIN staff_user s ON s.user_id = r.staff_id
+    WHERE 1=1
+    """
+    args = []
+    if customer_id:
+        sql += " AND r.customer_id=%s"
+        args.append(_int(customer_id, "客户编号", 1))
+    sql += " ORDER BY r.redemption_id DESC"
+    return db.query(user["role"], sql)
+
+
+def redeem_points(user, customer_id, times=1):
+    """积分兑换：500 积分 → 1 包猫条。扣积分、扣库存、写兑换记录在同一个事务里。"""
+    require(user, "points:redeem")
+    cid = _int(customer_id, "客户编号", 1)
+    times = _int(times, "兑换份数", 1, 10)
+    cost = REDEEM_POINTS * times
+    try:
+        with db.transaction(user["role"]) as c, c.cursor() as cur:
+            cur.execute("SELECT name, points FROM customer WHERE customer_id=%s", (cid,))
+            cu = cur.fetchone()
+            if not cu:
+                raise NotFoundError("客户不存在")
+            if cu["points"] < cost:
+                raise ValidationError(
+                    f"积分不足：{cu['name']} 当前 {cu['points']} 分，本次需要 {cost} 分"
+                    f"（{REDEEM_POINTS} 分/包 × {times}）")
+            # 条件更新：并发下也不会把积分扣成负数
+            affected = cur.execute(
+                "UPDATE customer SET points = points - %s WHERE customer_id=%s AND points >= %s",
+                (cost, cid, cost),
+            )
+            if affected == 0:
+                raise ConflictError("积分不足或已被其他操作扣减，请刷新后重试")
+            cur.execute("SELECT name, stock FROM goods WHERE goods_id=%s", (REDEEM_GOODS_ID,))
+            g = cur.fetchone()
+            if g["stock"] < times * REDEEM_QTY:
+                raise ConflictError(f"兑换物《{REDEEM_GOODS_NAME}》库存不足（剩余 {g['stock']}），请联系店长补货")
+            cur.execute(
+                "UPDATE goods SET stock = stock - %s WHERE goods_id=%s AND stock >= %s",
+                (times * REDEEM_QTY, REDEEM_GOODS_ID, times * REDEEM_QTY),
+            )
+            cur.execute(
+                "INSERT INTO points_redemption(customer_id, goods_id, qty, points_cost, staff_id)"
+                " VALUES(%s,%s,%s,%s,%s)",
+                (cid, REDEEM_GOODS_ID, times * REDEEM_QTY, cost, user["user_id"]),
+            )
+        return cost
+    except (NotFoundError, ValidationError, ConflictError):
         raise
     except Exception as e:
         raise _translate_db_error(e)
@@ -529,14 +734,16 @@ def pay_order(user, order_id):
 def dashboard(user):
     require(user, "stat:read")
     role = user["role"]
-    stat = {}
+    stat = {"me": user}
     stat["pets_on_sale"] = db.query_one(role, "SELECT COUNT(*) n FROM pet WHERE status='在售'")["n"]
+    stat["member_pets"] = db.query_one(role, "SELECT COUNT(*) n FROM member_pet")["n"]
     stat["goods_kinds"] = db.query_one(role, "SELECT COUNT(*) n FROM goods WHERE status='在售'")["n"]
     stat["customers"] = db.query_one(role, "SELECT COUNT(*) n FROM customer")["n"]
     stat["appts_today"] = db.query_one(
         role, "SELECT COUNT(*) n FROM appointment WHERE DATE(appt_time)=CURDATE() AND status<>'已取消'")["n"]
     stat["sales_total"] = float(db.query_one(
         role, "SELECT COALESCE(SUM(total_amount),0) s FROM orders WHERE status='已支付'")["s"])
+    stat["redeem_count"] = db.query_one(role, "SELECT COUNT(*) n FROM points_redemption")["n"]
     stat["low_stock"] = db.query(
         role, "SELECT name, stock FROM goods WHERE stock < 30 ORDER BY stock LIMIT 5")
     stat["sales_by_category"] = db.query(role, """
@@ -549,12 +756,22 @@ def dashboard(user):
         ORDER BY amount DESC
     """)
     stat["top_customers"] = db.query(role, """
-        SELECT c.name, c.level, COUNT(o.order_id) orders, ROUND(SUM(o.total_amount),2) amount
+        SELECT c.name, COUNT(o.order_id) orders, ROUND(SUM(o.total_amount),2) amount,
+               COALESCE(SUM(o.points_earned),0) points
         FROM customer c JOIN orders o ON o.customer_id = c.customer_id
         WHERE o.status = '已支付'
-        GROUP BY c.customer_id, c.name, c.level
+        GROUP BY c.customer_id, c.name
         ORDER BY amount DESC LIMIT 3
     """)
+    # 店员/店长各自的工作量：本人接待的待办预约、本人本月开单数
+    stat["my_pending_appts"] = db.query_one(role, """
+        SELECT COUNT(*) n FROM appointment
+        WHERE staff_id=%s AND status IN ('待确认','已确认')
+    """, (user["user_id"],))["n"]
+    stat["my_orders"] = db.query_one(role, """
+        SELECT COUNT(*) n FROM orders
+        WHERE staff_id=%s AND DATE_FORMAT(created_at,'%%Y-%%m')=DATE_FORMAT(CURDATE(),'%%Y-%%m')
+    """, (user["user_id"],))["n"]
     return stat
 
 
@@ -596,7 +813,7 @@ def smart_answer(user, question, target="pet"):
 
     top = rows[0]
     if target == "pet":
-        intro = (f"围绕「{question}」，我在宠物档案库里检索到 {len(rows)} 只候选，最匹配的是"
+        intro = (f"围绕「{question}」，我在在售宠物库里检索到 {len(rows)} 只候选，最匹配的是"
                  f"【{top['name']}】（{top['species']}·{top['breed']}，{top['price']:.2f} 元，状态：{top['status']}）。")
         detail = [f"推荐理由：描述中「{r['description'][:40]}…」与你的需求语义相似度较高。"
                   f"（混合分 {r['hybrid_score']}, 向量距离 {r['vector_dist']}, BM25 {r['bm25_score']}）"
@@ -670,5 +887,3 @@ def search_pet_by_image(user, image_path, filters=None):
     except Exception:
         pass
     return merged
-
-

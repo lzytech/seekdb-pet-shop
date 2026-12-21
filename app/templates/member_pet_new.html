@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}登记会员宠物{% endblock %}
+{% block body %}
+<h1>登记会员宠物（客户自己的宠物）</h1>
+<div class="card" style="max-width:680px;">
+  <p class="muted">这里登记的是客户家里养的宠物，用于洗澡/美容/寄养等服务预约；
+    门店待售的宠物在「宠物」菜单里，两者不是一回事。</p>
+  <form method="post">
+    <p><label>所属客户<br>
+      <select name="customer_id" required style="width:100%">
+        {% for c in customers %}
+        <option value="{{ c.customer_id }}">#{{ c.customer_id }} {{ c.name }}</option>
+        {% endfor %}
+      </select>
+    </label></p>
+    <p><label>宠物名字<br><input name="name" required style="width:100%" placeholder="如 旺财 / 元宝"></label></p>
+    <p><label>物种<br>
+      <select name="species" style="width:100%">
+        <option value="犬">犬</option><option value="猫">猫</option><option value="其他">其他</option>
+      </select>
+    </label></p>
+    <p><label>品种<br><input name="breed" required style="width:100%" placeholder="如 拉布拉多 / 英国短毛猫"></label></p>
+    <p><label>体型<br>
+      <select name="size" style="width:100%">
+        <option value="小型">小型</option><option value="中型" selected>中型</option><option value="大型">大型</option>
+      </select>
+    </label></p>
+    <p><label>月龄<br><input name="age_month" type="number" value="12" style="width:100%"></label></p>
+    <p><label>性别<br>
+      <select name="gender" style="width:100%">
+        <option value="公">公</option><option value="母">母</option>
+      </select>
+    </label></p>
+    <p><label>备注（疫苗 / 过敏 / 性格）<br><input name="note" style="width:100%"></label></p>
+    <button type="submit">提交</button>
+    <a class="btn ghost" href="{{ url_for('member_pets') }}">返回列表</a>
+  </form>
+</div>
+{% endblock %}

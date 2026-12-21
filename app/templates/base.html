@@ -46,11 +46,13 @@
   {% if user %}
   <nav>
     <a href="{{ url_for('dashboard') }}">概览</a>
-    <a href="{{ url_for('pets') }}">宠物</a>
+    <a href="{{ url_for('pets') }}">在售宠物</a>
+    <a href="{{ url_for('member_pets') }}">会员宠物</a>
     <a href="{{ url_for('goods') }}">商品</a>
     <a href="{{ url_for('customers') }}">客户</a>
     <a href="{{ url_for('appointments') }}">预约</a>
     <a href="{{ url_for('orders') }}">订单</a>
+    <a href="{{ url_for('points') }}">积分兑换</a>
     <a href="{{ url_for('search') }}">智能检索</a>
     <a href="{{ url_for('image_search_page') }}">以图搜宠物</a>
   </nav>

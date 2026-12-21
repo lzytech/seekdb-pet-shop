@@ -119,8 +119,9 @@ bash scripts/run.sh -m app.webapp     # 等价于 python -m app.webapp
 
 | 账号 | 密码 | 角色 | 能力 |
 |---|---|---|---|
-| admin | admin123 | 店长（管理员） | 全部权限：宠物/商品增删改、客户完整手机号、删客户、支付、统计 |
-| staff01 | staff123 | 店员 | 只读业务数据、状态流转、建预约、下单收款、新增客户；**无删除权、手机号脱敏** |
+| admin | admin123 | 店长（管理员） | 全部权限：在售宠物/会员宠物/商品增删改、客户完整手机号、删客户、支付、积分兑换、统计 |
+| staff01 | staff123 | 店员·李店员 | 只读业务数据、状态流转、登记会员宠物、建预约并推进预约状态、下单收款、新增客户、积分兑换；**无删除权、手机号脱敏** |
+| staff02 | staff123 | 店员·王店员 | 同上；两名店员各自独立账号，预约"接待店员"与订单"开单店员"真实落库，可在"我的工作台"核对本人数据 |
 
 ---
 
@@ -132,19 +133,22 @@ bash scripts/run.sh -m app.webapp     # 等价于 python -m app.webapp
 |---|---|
 | 需求分析、用户角色、业务流程 | `docs/数据库设计文档.md` 第 1 章 |
 | ER 图、关系模式、主外键与约束 | `docs/数据库设计文档.md` 第 2~3 章（Mermaid ER 图 + 表结构） |
-| ≥3 张实际关联业务表 + 建表 SQL | `sql/01_schema.sql`（7 张业务表 + 1 视图 + 1 日志表） |
+| ≥3 张实际关联业务表 + 建表 SQL | `sql/01_schema.sql`（9 张业务表 + 2 视图 + 日志表） |
 | 增删改查、多表 JOIN、聚合统计 | `sql/04_demo_queries.sql`、`scripts/demo_queries.py` 第 1~4 项 |
 | 索引设计与作用说明 | 下文第 6 节；`EXPLAIN` 可见 `idx_pet_species_price` 走 RANGE SCAN |
-| 事务保障一致性 | 下单（扣库存）、支付（改状态+加积分）、预约（查冲突后写入） |
+| 事务保障一致性 | 下单（扣库存）、支付（改状态+加积分 1 元=10 分）、预约（归属校验+查冲突后写入）、积分兑换（扣分+扣库存+写记录） |
 
 ### 4.2 完整业务应用
 
-- 可交互 Web 界面（B/S）：宠物、商品、客户、预约、订单、经营概览、智能检索 7 个页面
-- **用户身份与权限**：两级角色，且**两个角色使用两个不同的 SeekDB 账号**，权限在数据库层真实生效
+- 可交互 Web 界面（B/S）：概览、在售宠物、会员宠物、商品、客户、预约、订单、积分兑换、智能检索、以图搜宠物 **10 个页面**
+- **在售宠物与会员宠物彻底分离**：`pet`（门店待售，有价格有状态）与 `member_pet`（客户自己的宠物，有主人）两张表；服务预约外键指向 `member_pet`，并校验"宠物属于该客户"，杜绝"把待售幼犬拿来预约美容"的语义错乱
+- **会员与积分**：免费办卡、无金卡/银卡等级；收款 1 元 = 10 积分（写入 `orders.points_earned`）；**500 积分兑 1 包猫条（49.90 元）**，兑换在一个事务内扣积分、扣库存、写记录
+- **编号连续**：业务主键由应用层在事务内 `MAX+1` 取号，新增客户是 7、订单是 7，不会跳成 1000001
+- **用户身份与权限**：两级角色（店长 + 两名店员账号），且**两个角色使用两个不同的 SeekDB 账号**，权限在数据库层真实生效
   - `pet_admin`：`ALL PRIVILEGES ON pet_shop.*`
-  - `pet_staff`：只有 SELECT + 少量 INSERT/UPDATE，**没有任何 DELETE**
+  - `pet_staff`：只有 SELECT + 少量 INSERT/UPDATE，**没有任何 DELETE**；预约表只授权 `UPDATE (status)`
   - 客户手机号：店员只读列级授权 + 脱敏视图 `v_customer_public`
-- **异常处理**：非法输入、重复手机号（1062）、外键不存在（1452）、约束冲突（3819）、权限拒绝（1142）、库存不足、重复支付、预约时间冲突，全部给出中文提示并保证数据状态正确
+- **异常处理**：非法输入、重复手机号（1062）、外键不存在（1452）、约束冲突（3819）、权限拒绝（1142）、库存不足、重复支付、预约时间冲突、人宠不一致、预约状态非法跳转、积分不足，全部给出中文提示并保证数据状态正确
 - **服务端/数据库层校验**：`app/security.py:require()` + `app/services.py` 校验 + SeekDB 账号 GRANT 三重落地
 
 ### 4.3 SeekDB 智能功能
@@ -181,7 +185,7 @@ seekdb-pet-shop/
 │   └── queries/         # 顾客实拍 12 张，仅用于验收演示，不入库
 ├── sql/
 │   ├── 01_schema.sql    # 建表 + 全文索引 + 向量索引 + 脱敏视图
-│   ├── 02_init_data.sql # 测试数据（3 员工 / 6 客户 / 12 宠物 / 12 商品 / 5 预约 / 5 订单）
+│   ├── 02_init_data.sql # 演示数据（3 员工 / 6 客户 / 12 在售宠物 / 7 会员宠物 / 12 商品 / 6 订单 / 5 预约 / 1 兑换）
 │   ├── 03_permissions.sql # 数据库账号与 GRANT
 │   ├── 04_demo_queries.sql # JOIN / 聚合 / EXPLAIN / 事务回滚演示
 │   └── 05_pet_image.sql # 宠物图片表 + 图像向量 HNSW 索引
@@ -195,7 +199,7 @@ seekdb-pet-shop/
 │   └── demo_image_search.py # 以图搜宠物演示（12 张照片 + 筛选 + 异常）
 ├── lab0/                # 实验0：环境检查 + pyseekdb 基础操作
 ├── tests/
-│   ├── test_web.py      # 30 项 Web 集成测试（业务/权限/异常/检索）
+│   ├── test_web.py      # 56 项 Web 集成测试（业务/权限/异常/编号/积分/预约状态机）
 │   └── test_image_search.py # 15 项以图搜图测试
 └── docs/                # 数据库设计、系统功能、测试用例、以图搜宠物说明
 ```
@@ -219,6 +223,10 @@ seekdb-pet-shop/
 | pet_image | `vidx_image_vec(image_vec)` | HNSW (L2) | **以图搜图的近似最近邻**，上传照片后按 `L2_DISTANCE` 取候选 |
 | pet_image | `uk_image_file(pet_id, file_name)` | 唯一 | 同一宠物的同一张图片不重复入库（向量同步幂等） |
 | pet_image | `fk_image_pet(pet_id)` | 外键 | 删除宠物级联清理图片记录，避免检索到"已不存在的宠物" |
+| pet | `idx_pet_size(size)` | B+Tree | "大型/中型/小型"体型筛选，也支撑关键词"大型犬" |
+| member_pet | `idx_mpet_customer(customer_id)` | B+Tree | 查某位会员名下全部宠物（预约前置校验） |
+| appointment | `idx_appt_mpet_time(member_pet_id, appt_time)` | B+Tree | 同一会员宠物时间冲突检测 |
+| points_redemption | `idx_red_customer(customer_id)` | B+Tree | 会员兑换历史 |
 
 
 ---
@@ -236,13 +244,15 @@ bash scripts/run.sh scripts/demo_queries.py
 bash scripts/run.sh scripts/demo_image_search.py
 
 # 3. Web 全流程（浏览器打开 http://127.0.0.1:5000）
-#    店员 staff01 登录 → 宠物页改状态 → 建预约（触发时间冲突提示）
-#    → 下单（把数量填 9999 触发库存不足回滚）→ 智能检索"不掉毛的小型犬"
-#    → 「以图搜宠物」上传 assets/queries/q_corgi.jpg（Top1 应为 豆豆·柯基）
-#    → 退出，换 admin 登录 → 客户页看到完整手机号、可删除宠物
+#    admin 登录 → 在售宠物页搜"大型犬"（金毛/拉布拉多/边牧/田园犬，无柯基）
+#    → 会员宠物页看客户自己的 7 只 → 客户页看积分/累计消费/可兑包数
+#    → 预约页把"待确认"改为"已确认" → 订单页看"共 6 条"全部订单
+#    → 积分兑换页给陈小雨兑 1 包猫条（积分 -500、猫条库存 -1）
+#    → 智能检索"不掉毛的小型犬" → 「以图搜宠物」上传 assets/queries/q_corgi.jpg（Top1 豆豆·柯基）
+#    → 退出，换 staff01/staff02 登录，看"我的工作台"两人数据不同
 
 # 4. 自动化测试
-bash scripts/run.sh tests/test_web.py            # 30 项
+bash scripts/run.sh tests/test_web.py            # 56 项
 bash scripts/run.sh tests/test_image_search.py   # 15 项
 ```
 
@@ -250,8 +260,8 @@ bash scripts/run.sh tests/test_image_search.py   # 15 项
 
 ## 8. 演示截图与运行证据
 
-`docs/screenshots/`：经营概览、宠物档案、混合检索结果、智能问答、店员客户脱敏、订单明细、**以图搜图（检索用图 + 相似宠物 Top12）**
-`docs/evidence/`：`lab0_output.txt`（实验0 环境检查 + pyseekdb 基础操作）、`demo_queries_output.txt`（11 项演示）、`test_web_output.txt`（30 项测试）、`image_search_output.txt`（以图搜宠物 12 张照片 + 筛选 + 异常）、`test_image_search_output.txt`（15 项测试）
+`docs/screenshots/`：经营概览、在售宠物（含体型筛选）、会员宠物、积分兑换、预约状态下拉、订单"共 N 条"、混合检索结果、智能问答、店员客户脱敏、订单明细、**以图搜图（检索用图 + 相似宠物 Top12）**
+`docs/evidence/`：`lab0_output.txt`（实验0 环境检查 + pyseekdb 基础操作）、`demo_queries_output.txt`、`test_web_output.txt`（**56 项全通过**）、`image_search_output.txt`（以图搜宠物 12 张照片 + 筛选 + 异常）、`test_image_search_output.txt`（**15 项全通过**）
 
 ## 9. 实机踩坑记录（写进报告更有说服力）
 

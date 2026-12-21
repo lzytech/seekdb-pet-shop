@@ -12,6 +12,13 @@
     {% endfor %}
   </table>
   <p style="text-align:right;font-size:15px;">合计：<b>{{ head.total_amount }}</b> 元</p>
+  <p style="text-align:right;" class="muted">
+    {% if head.status == '已支付' %}
+    本单已入账积分：<b>{{ head.points_earned }}</b>（1 元 = 10 积分）
+    {% else %}
+    收款后预计入账积分：<b>{{ (head.total_amount * 10)|int // 1 }}</b>（1 元 = 10 积分）
+    {% endif %}
+  </p>
   {% if head.status == '待支付' %}
   <form method="post" action="{{ url_for('order_pay', oid=head.order_id) }}">
     <button type="submit">确认收款</button>
