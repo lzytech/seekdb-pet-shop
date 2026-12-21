@@ -810,7 +810,6 @@ def dashboard(user):
         role, "SELECT COUNT(*) n FROM appointment WHERE DATE(appt_time)=CURDATE() AND status<>'已取消'")["n"]
     stat["sales_total"] = float(db.query_one(
         role, "SELECT COALESCE(SUM(total_amount),0) s FROM orders WHERE status='已支付'")["s"])
-    stat["redeem_count"] = db.query_one(role, "SELECT COUNT(*) n FROM points_redemption")["n"]
     stat["low_stock"] = db.query(
         role, "SELECT name, stock FROM goods WHERE stock < 30 ORDER BY stock LIMIT 5")
     stat["sales_by_category"] = db.query(role, """

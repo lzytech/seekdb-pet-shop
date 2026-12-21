@@ -11,7 +11,6 @@
   <div class="kpi">会员数<b>{{ stat.customers }}</b></div>
   <div class="kpi">今日预约<b>{{ stat.appts_today }}</b></div>
   <div class="kpi">已支付销售额<b>{{ '%.2f'|format(stat.sales_total) }}</b></div>
-  <div class="kpi">积分兑换次数<b>{{ stat.redeem_count }}</b></div>
 </div>
 
 {% if user.role == 'staff' %}
