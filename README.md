@@ -199,7 +199,7 @@ seekdb-pet-shop/
 │   └── demo_image_search.py # 以图搜宠物演示（12 张照片 + 筛选 + 异常）
 ├── lab0/                # 实验0：环境检查 + pyseekdb 基础操作
 ├── tests/
-│   ├── test_web.py      # 56 项 Web 集成测试（业务/权限/异常/编号/积分/预约状态机）
+│   ├── test_web.py      # 58 项 Web 集成测试（业务/权限/异常/编号/积分/预约状态机）
 │   └── test_image_search.py # 15 项以图搜图测试
 └── docs/                # 数据库设计、系统功能、测试用例、以图搜宠物说明
 ```
@@ -252,7 +252,7 @@ bash scripts/run.sh scripts/demo_image_search.py
 #    → 退出，换 staff01/staff02 登录，看"我的工作台"两人数据不同
 
 # 4. 自动化测试
-bash scripts/run.sh tests/test_web.py            # 56 项
+bash scripts/run.sh tests/test_web.py            # 58 项
 bash scripts/run.sh tests/test_image_search.py   # 15 项
 ```
 
@@ -260,8 +260,9 @@ bash scripts/run.sh tests/test_image_search.py   # 15 项
 
 ## 8. 演示截图与运行证据
 
-`docs/screenshots/`：经营概览、在售宠物（含体型筛选）、会员宠物、积分兑换、预约状态下拉、订单"共 N 条"、混合检索结果、智能问答、店员客户脱敏、订单明细、**以图搜图（检索用图 + 相似宠物 Top12）**
-`docs/evidence/`：`lab0_output.txt`（实验0 环境检查 + pyseekdb 基础操作）、`demo_queries_output.txt`、`test_web_output.txt`（**56 项全通过**）、`image_search_output.txt`（以图搜宠物 12 张照片 + 筛选 + 异常）、`test_image_search_output.txt`（**15 项全通过**）
+`docs/screenshots/`：
+`01_经营概览.png`（KPI + 我的工作台）、`02_在售宠物_大型犬筛选.png`（搜"大型犬"只剩 4 只犬，无猫无柯基）、`03_会员宠物.png`、`04_客户积分.png`、`05_预约状态机.png`（行内状态下拉）、`06_订单全部.png`（共 6 条不截断）、`07_积分兑换.png`、`08_以图搜图_柯基结果.png`（Top1 豆豆·柯基 0.8290）、`09_混合检索结果.png`、`10_智能问答.png`、`11_店员客户脱敏.png`、`12_订单明细.png`
+`docs/evidence/`：`lab0_output.txt`（实验0 环境检查 + pyseekdb 基础操作）、`demo_queries_output.txt`、`test_web_output.txt`（**58 项全通过**）、`image_search_output.txt`（以图搜宠物 12 张照片 + 筛选 + 异常）、`test_image_search_output.txt`（**15 项全通过**）
 
 ## 9. 实机踩坑记录（写进报告更有说服力）
 

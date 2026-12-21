@@ -18,6 +18,8 @@ from .search import hybrid_search, image_search
 
 SIZES = ("小型", "中型", "大型")
 PET_SIZES_BY_HINT = ("大型", "中型", "小型")
+# 口语物种词 → 业务枚举；"大型犬"这类关键词里带的物种要一起生效
+SPECIES_BY_HINT = {"犬": "犬", "狗": "犬", "猫": "猫"}
 
 # 预约状态机：只能按业务顺序流转，避免"已完成的预约被改回待确认"
 APPT_FLOW = {
@@ -156,13 +158,22 @@ def list_pets(user, status=None, species=None, size=None, keyword=None):
     if keyword:
         kw = keyword.strip()
         conds = ["name LIKE %s", "breed LIKE %s", "size LIKE %s"]
-        args += [f"%{kw}%", f"%{kw}%", f"%{kw}%"]
+        cond_args = [f"%{kw}%"] * 3
         # 支持"大型犬/中型猫"这类口语：关键词里出现体型词时，按体型等值命中
         hit = next((s for s in PET_SIZES_BY_HINT if s in kw), None)
         if hit:
             conds.append("size=%s")
-            args.append(hit)
+            cond_args.append(hit)
+        # 口语里的物种词同样生效："大型犬"不该带出大型猫，"中型猫"不该带出中型犬
+        sp_hit = next((sp for kw_hint, sp in SPECIES_BY_HINT.items() if kw_hint in kw), None)
+        if sp_hit:
+            if not species:
+                sql += " AND species=%s"
+                args.append(sp_hit)
+            elif species != sp_hit:
+                sql += " AND 1=0"  # 用户选择与关键词矛盾，返回空集而不是自我矛盾的混合结果
         sql += " AND (" + " OR ".join(conds) + ")"
+        args += cond_args
     sql += " ORDER BY pet_id"
     return db.query(user["role"], sql, args)
 
