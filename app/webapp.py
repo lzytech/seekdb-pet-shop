@@ -226,9 +226,9 @@ def goods_delete(gid):
 def customers():
     rows = svc.list_customers(current_user())
     cols = [("customer_id", "编号"), ("name", "姓名"),
-            ("total_spent", "累计消费"), ("points_earned", "获得积分"),
-            ("points_redeemed", "已兑换"), ("points", "可用积分"),
-            ("redeemable", "可兑")]
+            ("total_spent", "消费额"), ("points_earned", "获得"),
+            ("points_redeemed", "已兑换"), ("points", "可用"),
+            ("redeemable", "可兑低档")]
     if current_user()["role"] == "admin":
         cols.insert(2, ("phone", "手机号"))
         cols.append(("owner_staff", "店员"))

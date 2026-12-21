@@ -41,23 +41,23 @@
   <div class="tbl">
   <table>
     <tr><th>姓名</th><th>累计消费</th><th>获得积分</th>
-        <th>已兑换</th><th>可用积分</th><th>可兑</th><th>兑换</th></tr>
+        <th>已兑换</th><th>可用积分</th><th>可兑份数</th><th>兑换</th></tr>
     {% for r in rows %}
-    <tr>
+    <tr data-points="{{ r.points }}">
       <td>{{ r.name }}</td>
       <td>{{ r.total_spent }}</td>
       <td>{{ r.points_earned }}</td>
       <td>{{ r.points_redeemed }}</td>
       <td><b>{{ r.points }}</b></td>
-      <td>{{ r.redeemable }}</td>
+      <td class="redeemable">{{ r.redeemable }}</td>
       <td>
         {% if r.points >= 500 %}
-        <form class="inline" method="post" action="{{ url_for('points_redeem') }}">
+        <form class="inline redeem-form" method="post" action="{{ url_for('points_redeem') }}">
           <input type="hidden" name="customer_id" value="{{ r.customer_id }}">
           <select name="redeem_id" style="max-width:130px">
             {% for it in items %}
             {% if r.points >= it.cost_points %}
-            <option value="{{ it.redeem_id }}">{{ it.cost_points }} 分 · {{ it.name.split(' ')[0] }}</option>
+            <option value="{{ it.redeem_id }}" data-cost="{{ it.cost_points }}">{{ it.cost_points }} 分 · {{ it.name.split(' ')[0] }}</option>
             {% endif %}
             {% endfor %}
           </select>
@@ -69,6 +69,7 @@
     {% endfor %}
   </table>
   </div>
+  <p class="muted" style="margin-bottom:0;">可兑份数 = 可用积分 ÷ 所选档位所需积分，切换右侧下拉即实时更新；不够 1 份时兑换按钮自动置灰。</p>
 </div>
 
 <div class="card">
@@ -99,4 +100,26 @@
   </div>
   {% if not redemptions %}<p class="muted">还没有兑换记录</p>{% endif %}
 </div>
+
+<script>
+  // 可兑份数随所选档位实时换算：down(可用积分 / 该档所需积分)
+  document.querySelectorAll("form.redeem-form").forEach(function (f) {
+    var row = f.closest("tr"),
+        sel = f.querySelector("select"),
+        cell = row.querySelector(".redeemable"),
+        btn = f.querySelector("button"),
+        points = parseInt(row.dataset.points || "0", 10);
+    function sync() {
+      var opt = sel.options[sel.selectedIndex],
+          cost = opt ? parseInt(opt.dataset.cost || "0", 10) : 0,
+          n = cost > 0 ? Math.floor(points / cost) : 0;
+      cell.textContent = n;
+      btn.disabled = n < 1;
+      btn.style.opacity = n < 1 ? ".45" : "1";
+      btn.style.cursor = n < 1 ? "not-allowed" : "pointer";
+    }
+    sel.addEventListener("change", sync);
+    sync();
+  });
+</script>
 {% endblock %}

@@ -42,7 +42,7 @@ W_FTS = 0.4             # BM25 分数权重
 # ---------------- 角色权限矩阵（服务端强制校验） ----------------
 PERMISSIONS = {
     "admin": {
-        "pet:read", "pet:write", "pet:delete",
+        "pet:read", "pet:write", "pet:update_status", "pet:delete",
         "member_pet:read", "member_pet:write",
         "goods:read", "goods:write", "goods:delete",
         "customer:read", "customer:read_private", "customer:write", "customer:delete",

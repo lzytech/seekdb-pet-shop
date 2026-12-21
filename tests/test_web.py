@@ -229,6 +229,11 @@ def main():
               str(row))
         check("在售宠物编号连续（种子 1..12 → 13）", bool(row and row["pet_id"] == 13), str(row))
 
+        r = c.post(f"/pets/{row['pet_id']}/status", data={"status": "已预订"}, follow_redirects=True)
+        st = query_one("admin", "SELECT status FROM pet WHERE pet_id=%s", (row["pet_id"],))
+        check("店长也能改在售宠物状态（pet:update_status）",
+              "无权限" not in body(r) and st and st["status"] == "已预订", str(st))
+
         print("\n[11] 客户编号连续")
         import random as _r
         phone = "13" + str(int(time.time()) % 100000000).zfill(8) + str(_r.randint(0, 9))
