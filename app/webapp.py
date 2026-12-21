@@ -120,7 +120,7 @@ def pets():
                          species=request.args.get("species") or None,
                          size=request.args.get("size") or None,
                          keyword=request.args.get("keyword") or None)
-    return render_template("list_page.html", title="在售宠物档案（门店出售）", rows=rows,
+    return render_template("list_page.html", title="在售宠物档案", rows=rows,
                            columns=[("pet_id", "编号"), ("name", "名称"), ("species", "物种"),
                                     ("breed", "品种"), ("size", "体型"), ("age_month", "月龄"),
                                     ("gender", "性别"), ("price", "价格"),
@@ -149,7 +149,7 @@ def pet_new():
 @login_required
 def member_pets():
     rows = svc.list_member_pets(current_user(), customer_id=request.args.get("customer_id") or None)
-    return render_template("list_page.html", title="会员宠物档案（客户自己的宠物，接受服务预约）", rows=rows,
+    return render_template("list_page.html", title="会员宠物档案", rows=rows,
                            columns=[("member_pet_id", "编号"), ("customer_id", "客户编号"),
                                     ("customer_name", "主人"), ("name", "宠物名"),
                                     ("species", "物种"), ("breed", "品种"), ("size", "体型"),
@@ -225,14 +225,16 @@ def goods_delete(gid):
 @login_required
 def customers():
     rows = svc.list_customers(current_user())
-    cols = [("customer_id", "编号"), ("name", "姓名"), ("points", "积分"),
-            ("total_spent", "累计消费"), ("redeemable", "可兑猫条")]
+    cols = [("customer_id", "编号"), ("name", "姓名"),
+            ("total_spent", "累计消费"), ("points_earned", "获得积分"),
+            ("points_redeemed", "已兑换"), ("points", "可用积分"),
+            ("redeemable", "可兑")]
     if current_user()["role"] == "admin":
-        cols.insert(2, ("phone", "手机号（管理员可见）"))
-        cols.append(("owner_staff", "归属店员"))
+        cols.insert(2, ("phone", "手机号"))
+        cols.append(("owner_staff", "店员"))
     else:
-        cols.insert(2, ("phone_masked", "手机号（脱敏）"))
-    return render_template("list_page.html", title="客户档案（统一会员制，办卡免费）", rows=rows,
+        cols.insert(2, ("phone_masked", "手机号"))
+    return render_template("list_page.html", title="客户档案", rows=rows,
                            columns=cols, table="customer")
 
 
@@ -243,7 +245,7 @@ def customer_new():
         svc.create_customer(current_user(), request.form)
         flash("客户已登记（自动开卡为会员，积分从 0 开始累计）", "ok")
         return redirect(url_for("customers"))
-    return render_template("form_page.html", title="登记客户（免费办卡成为会员）",
+    return render_template("form_page.html", title="登记客户",
                            fields=[("name", "姓名", "text"), ("phone", "手机号（11 位）", "text")])
 
 
@@ -260,7 +262,7 @@ def customer_delete(cid):
 @login_required
 def appointments():
     rows = svc.list_appointments(current_user())
-    return render_template("list_page.html", title="服务预约（对象是会员宠物，不是待售宠物）", rows=rows,
+    return render_template("list_page.html", title="服务预约", rows=rows,
                            columns=[("appt_id", "编号"), ("appt_time", "时间"), ("customer_name", "客户"),
                                     ("pet_name", "宠物"), ("breed", "品种"), ("size", "体型"),
                                     ("service_type", "服务"), ("status", "状态"),
@@ -325,7 +327,7 @@ def points_use(rid):
 @login_required
 def orders():
     rows = svc.list_orders(current_user())
-    return render_template("list_page.html", title="订单（全部订单）", rows=rows,
+    return render_template("list_page.html", title="订单", rows=rows,
                            columns=[("order_id", "编号"), ("customer_name", "客户"),
                                     ("staff_name", "开单店员"), ("total_amount", "金额"),
                                     ("points_earned", "本单积分"), ("item_kinds", "品类数"),

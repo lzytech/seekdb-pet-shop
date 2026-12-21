@@ -410,7 +410,8 @@ def list_customers(user):
     if user["role"] == "admin":
         sql = """
         SELECT c.customer_id, c.name, c.phone, c.points,
-               v.redeemable, v.total_spent, s.real_name AS owner_staff
+               v.redeemable, v.total_spent, v.points_earned, v.points_redeemed,
+               s.real_name AS owner_staff
         FROM customer c
         JOIN v_customer_public v ON v.customer_id = c.customer_id
         LEFT JOIN staff_user s ON s.user_id = c.owner_staff_id
@@ -471,7 +472,7 @@ def list_appointments(user):
     JOIN customer c   ON c.customer_id = a.customer_id
     JOIN member_pet m ON m.member_pet_id = a.member_pet_id
     JOIN staff_user s ON s.user_id = a.staff_id
-    ORDER BY a.appt_time, a.appt_id
+    ORDER BY a.appt_time DESC, a.appt_id DESC
     """
     return db.query(user["role"], sql)
 
@@ -552,7 +553,8 @@ def list_orders(user):
     """订单列表：返回全部订单（不截断），由页面显示总条数。"""
     require(user, "order:read")
     sql = """
-    SELECT o.order_id, o.total_amount, o.points_earned, o.status, o.created_at,
+    SELECT o.order_id, o.total_amount, o.points_earned, o.status,
+           SUBSTRING(CAST(o.created_at AS CHAR), 6, 11) AS created_at,
            c.name AS customer_name, s.real_name AS staff_name,
            COUNT(i.item_id) AS item_kinds,
            COALESCE(SUM(i.qty), 0) AS total_qty
@@ -693,7 +695,10 @@ def list_redemptions(user, customer_id=None):
     sql = """
     SELECT r.redemption_id, r.customer_id, c.name AS customer_name,
            r.item_name, r.item_type, r.qty, r.points_cost, r.status, r.voucher_no,
-           s.real_name AS staff_name, r.used_at, r.created_at
+           s.real_name AS staff_name,
+           CASE WHEN r.used_at IS NULL THEN NULL
+                ELSE SUBSTRING(CAST(r.used_at AS CHAR), 6, 11) END AS used_at,
+           SUBSTRING(CAST(r.created_at AS CHAR), 6, 11) AS created_at
     FROM points_redemption r
     JOIN customer c   ON c.customer_id = r.customer_id
     JOIN staff_user s ON s.user_id = r.staff_id

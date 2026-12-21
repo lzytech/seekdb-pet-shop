@@ -232,8 +232,10 @@ SELECT c.customer_id,
        c.name,
        CONCAT(LEFT(c.phone, 3), '****', RIGHT(c.phone, 4)) AS phone_masked,
        c.points,
-       FLOOR(c.points / 500) AS redeemable,          -- 还能兑换几次最低档（500 分）
        COALESCE(s.spent, 0)  AS total_spent,         -- 累计已支付金额
+       FLOOR(COALESCE(s.spent, 0) * 10) AS points_earned,            -- 累计获得积分 = 消费×10
+       FLOOR(COALESCE(s.spent, 0) * 10) - c.points AS points_redeemed, -- 已兑换积分（两者相减）
+       FLOOR(c.points / 500) AS redeemable,          -- 还能兑换几次最低档（500 分）
        c.owner_staff_id
 FROM customer c
 LEFT JOIN (

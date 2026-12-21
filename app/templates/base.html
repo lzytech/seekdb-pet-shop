@@ -2,61 +2,180 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}智能宠物店管理系统{% endblock %}</title>
 <style>
+  :root {
+    --ink:#111827; --text:#374151; --muted:#6b7280;
+    --line:#e8ecf1; --bg:#f6f7f9; --card:#ffffff;
+    --brand:#0f6b5c; --brand-dark:#0b5449; --brand-soft:#e8f3f0;
+    --danger:#b42318; --warn:#b45309; --warn-soft:#fdf3e3; --ok-soft:#e7f4ec;
+  }
   * { box-sizing: border-box; }
-  body { margin:0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
-         background:#f5f6f8; color:#24292f; }
-  header { background:#1f2d3d; color:#fff; padding:12px 24px; display:flex; align-items:center; gap:24px; }
-  header .brand { font-weight:700; font-size:17px; }
-  header nav a { color:#c9d6e4; text-decoration:none; margin-right:16px; font-size:14px; }
-  header nav a:hover { color:#fff; }
-  header .who { margin-left:auto; font-size:13px; color:#c9d6e4; }
-  main { max-width:1150px; margin:22px auto; padding:0 18px; }
-  h1 { font-size:20px; margin:0 0 14px; }
-  table { width:100%; border-collapse:collapse; background:#fff; font-size:13px; }
-  th, td { border-bottom:1px solid #e6e9ee; padding:8px 10px; text-align:left; }
-  th { background:#f0f3f7; font-weight:600; }
-  .flash { padding:9px 14px; border-radius:6px; margin-bottom:12px; font-size:13px; }
-  .flash.ok { background:#e7f6ec; color:#1a7f37; border:1px solid #b7e0c4; }
-  .flash.error { background:#fdecec; color:#b42318; border:1px solid #f5c2c0; }
-  form.inline { display:inline; }
-  input, select, textarea { padding:7px 9px; border:1px solid #ccd2da; border-radius:5px; font-size:13px;
-                            font-family:inherit; }
-  textarea { width:100%; min-height:80px; }
-  button, .btn { background:#2563eb; color:#fff; border:0; border-radius:5px; padding:8px 14px;
-                 font-size:13px; cursor:pointer; text-decoration:none; display:inline-block; }
-  button.ghost { background:#fff; color:#2563eb; border:1px solid #c7d7f7; }
-  button.danger { background:#dc2626; }
-  .card { background:#fff; border:1px solid #e6e9ee; border-radius:8px; padding:16px 18px; margin-bottom:16px; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; }
-  .kpi { background:#fff; border:1px solid #e6e9ee; border-radius:8px; padding:14px; }
-  .kpi b { display:block; font-size:22px; margin-top:4px; }
-  .muted { color:#6b7480; font-size:12px; }
-  .score { color:#0b6b3a; font-size:12px; }
-  .tag { display:inline-block; background:#eef2ff; color:#3730a3; border-radius:10px; padding:1px 8px; font-size:11px; }
-  .row { display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; }
-  pre.answer { white-space:pre-wrap; background:#f7f9fb; border:1px solid #e6e9ee; border-radius:6px;
-               padding:12px; font-size:13px; line-height:1.7; }
+  body {
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:"Microsoft YaHei UI","Microsoft YaHei","PingFang SC","Noto Sans SC",
+                "Source Han Sans SC","Segoe UI",system-ui,sans-serif;
+    font-size:13.5px; line-height:1.6; -webkit-font-smoothing:antialiased;
+  }
+  a { color:var(--brand); }
+
+  /* ---------- 顶部导航 ---------- */
+  header {
+    position:sticky; top:0; z-index:20;
+    background:rgba(255,255,255,.94); backdrop-filter:saturate(180%) blur(8px);
+    border-bottom:1px solid var(--line);
+    display:flex; align-items:center; gap:18px; flex-wrap:wrap;
+    padding:10px 26px;
+  }
+  header .brand {
+    display:flex; align-items:center; gap:7px;
+    font-size:15px; font-weight:700; color:var(--ink); letter-spacing:.2px;
+    white-space:nowrap;
+  }
+  header nav { display:flex; flex-wrap:wrap; align-items:center; gap:2px; }
+  header nav a {
+    color:#4b5563; text-decoration:none; font-size:13px; font-weight:500;
+    padding:6px 10px; border-radius:8px; white-space:nowrap;
+    transition:background .15s, color .15s;
+  }
+  header nav a:hover { background:#f2f5f4; color:var(--brand); }
+  header nav a.on { background:var(--brand-soft); color:var(--brand-dark); font-weight:600; }
+  header .who {
+    margin-left:auto; display:flex; align-items:center; gap:10px;
+    font-size:12.5px; color:var(--muted); white-space:nowrap;
+  }
+  header .who .avatar {
+    width:26px; height:26px; border-radius:50%; background:var(--brand-soft);
+    color:var(--brand-dark); font-weight:700; font-size:12px;
+    display:flex; align-items:center; justify-content:center;
+  }
+  header .who a { color:var(--muted); text-decoration:none; }
+  header .who a:hover { color:var(--danger); }
+
+  /* ---------- 版面 ---------- */
+  main { max-width:1180px; margin:26px auto 56px; padding:0 22px; }
+  h1 {
+    font-size:20px; line-height:1.45; font-weight:700; color:var(--ink);
+    letter-spacing:.2px; margin:0 0 16px;
+  }
+  .sub { color:var(--muted); font-size:12.5px; margin:-8px 0 16px; }
+  h1.sec, .card h1 {
+    font-size:14.5px; font-weight:700; color:var(--ink);
+    margin:0 0 12px; padding-left:10px; border-left:3px solid var(--brand);
+    line-height:1.2;
+  }
+
+  /* ---------- 卡片 ---------- */
+  .card {
+    background:var(--card); border:1px solid var(--line); border-radius:12px;
+    padding:18px 20px; margin-bottom:16px;
+    box-shadow:0 1px 2px rgba(16,24,40,.04);
+  }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; }
+  .kpi {
+    background:var(--card); border:1px solid var(--line); border-radius:12px;
+    padding:14px 16px; box-shadow:0 1px 2px rgba(16,24,40,.04);
+    color:var(--muted); font-size:12.5px;
+  }
+  .kpi b {
+    display:block; margin-top:6px; font-size:24px; line-height:1.2;
+    font-weight:700; color:var(--ink); letter-spacing:.3px;
+  }
+
+  /* ---------- 表格 ---------- */
+  .tbl { overflow-x:auto; border:1px solid var(--line); border-radius:10px; background:#fff; }
+  table { width:100%; border-collapse:collapse; background:transparent; font-size:13px; }
+  th, td { padding:9px 12px; text-align:left; border-bottom:1px solid #eef1f5; vertical-align:middle;
+           white-space:nowrap; }
+  th {
+    background:#f8fafb; font-weight:600; color:#4b5563; font-size:12.5px;
+    white-space:nowrap;
+  }
+  tr:last-child td { border-bottom:0; }
+  tbody tr:hover td, table tr:hover td { background:#fbfcfd; }
+  td .muted { font-size:12px; }
+
+  /* ---------- 表单控件 ---------- */
+  input, select, textarea {
+    padding:7px 10px; border:1px solid #d8dee7; border-radius:8px;
+    font-size:13px; font-family:inherit; color:var(--text); background:#fff;
+    transition:border-color .15s, box-shadow .15s;
+  }
+  input:focus, select:focus, textarea:focus {
+    outline:none; border-color:#7fb3a9; box-shadow:0 0 0 3px rgba(15,107,92,.10);
+  }
+  textarea { width:100%; min-height:84px; }
+  form.inline { display:inline-flex; align-items:center; gap:6px; }
+  form.inline select { padding:4px 8px; font-size:12.5px; }
+
+  button, .btn {
+    background:var(--brand); color:#fff; border:1px solid var(--brand);
+    border-radius:8px; padding:7px 13px; font-size:13px; font-family:inherit;
+    cursor:pointer; text-decoration:none; display:inline-block;
+    transition:background .15s, border-color .15s, color .15s;
+  }
+  button:hover, .btn:hover { background:var(--brand-dark); border-color:var(--brand-dark); }
+  button.ghost, .btn.ghost { background:#fff; color:var(--brand); border:1px solid #cfe3de; }
+  button.ghost:hover, .btn.ghost:hover { background:var(--brand-soft); border-color:#b6d5cd; }
+  button.danger { background:#fff; color:var(--danger); border:1px solid #f0d3ce; }
+  button.danger:hover { background:#fdf1ef; border-color:#e7bdb5; }
+
+  /* ---------- 其它 ---------- */
+  .muted { color:var(--muted); font-size:12.5px; }
+  .flash { padding:10px 14px; border-radius:10px; margin-bottom:14px; font-size:13px; }
+  .flash.ok { background:var(--ok-soft); color:#136c46; border:1px solid #c6e5d3; }
+  .flash.error { background:#fdf1ef; color:var(--danger); border:1px solid #f0d3ce; }
+  .tag { display:inline-block; background:var(--brand-soft); color:var(--brand-dark);
+         border-radius:999px; padding:1px 9px; font-size:11.5px; }
+  .pill { display:inline-block; border-radius:999px; padding:2px 9px; font-size:12px; font-weight:500; }
+  .pill.ok { background:var(--ok-soft); color:#136c46; }
+  .pill.warn { background:var(--warn-soft); color:var(--warn); }
+  .pill.info { background:#eaf1fb; color:#1e4e8c; }
+  .pill.muted { background:#f1f3f6; color:#5b6472; }
+  .pill.danger { background:#fdf1ef; color:var(--danger); }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .toolbar {
+    background:#fff; border:1px solid var(--line); border-radius:12px;
+    padding:12px 14px; margin-bottom:14px; display:flex; gap:10px;
+    align-items:center; flex-wrap:wrap; box-shadow:0 1px 2px rgba(16,24,40,.04);
+  }
+  .toolbar .muted { margin-left:4px; }
+  pre.answer {
+    white-space:pre-wrap; background:#f8fafb; border:1px solid var(--line);
+    border-radius:10px; padding:14px; font-size:13px; line-height:1.75;
+    font-family:inherit; color:var(--text);
+  }
+  .score { color:var(--brand-dark); font-size:12px; font-weight:600; }
+
+  @media (max-width: 900px) {
+    header { padding:8px 14px; gap:10px; }
+    header nav a { padding:5px 8px; font-size:12.5px; }
+    main { padding:0 14px; margin:18px auto 40px; }
+    h1 { font-size:18px; }
+    th, td { padding:7px 8px; font-size:12px; }
+    .card { padding:14px 14px; }
+  }
 </style>
 </head>
 <body>
 <header>
   <span class="brand">🐾 智能宠物店管理系统</span>
   {% if user %}
+  {% set nav = [('dashboard','概览'),('pets','在售宠物'),('member_pets','会员宠物'),
+                ('goods','商品'),('customers','客户'),('appointments','预约'),
+                ('orders','订单'),('points','积分兑换'),('search','智能检索'),
+                ('image_search_page','以图搜宠物')] %}
   <nav>
-    <a href="{{ url_for('dashboard') }}">概览</a>
-    <a href="{{ url_for('pets') }}">在售宠物</a>
-    <a href="{{ url_for('member_pets') }}">会员宠物</a>
-    <a href="{{ url_for('goods') }}">商品</a>
-    <a href="{{ url_for('customers') }}">客户</a>
-    <a href="{{ url_for('appointments') }}">预约</a>
-    <a href="{{ url_for('orders') }}">订单</a>
-    <a href="{{ url_for('points') }}">积分兑换</a>
-    <a href="{{ url_for('search') }}">智能检索</a>
-    <a href="{{ url_for('image_search_page') }}">以图搜宠物</a>
+    {% for ep, label in nav %}
+    <a href="{{ url_for(ep) }}" class="{% if request.endpoint == ep %}on{% endif %}">{{ label }}</a>
+    {% endfor %}
   </nav>
-  <span class="who">{{ user.real_name }} · {{ role_names[user.role] }} · <a href="{{ url_for('logout') }}" style="color:#c9d6e4">退出</a></span>
+  <span class="who">
+    <span class="avatar">{{ user.real_name[0] }}</span>
+    <span>{{ user.real_name }} · {{ role_names[user.role] }}</span>
+    <a href="{{ url_for('logout') }}">退出</a>
+  </span>
   {% endif %}
 </header>
 <main>

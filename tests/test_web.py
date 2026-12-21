@@ -84,7 +84,7 @@ def main():
         r = c.get("/member-pets")
         t = body(r)
         check("会员宠物档案独立存在（元宝/团子）", "元宝" in t and "团子" in t)
-        check("会员宠物页说明不再售卖（提示与服务相关）", "不售卖" in t)
+        check("会员宠物页说明不再售卖（提示与服务相关）", "不作为商品售卖" in t)
 
         print("\n[5] 智能检索与问答（仍然只查在售宠物）")
         r = c.post("/search", data={"target": "pet", "keyword": "不掉毛的小型犬"}, follow_redirects=True)

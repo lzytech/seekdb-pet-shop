@@ -1,16 +1,18 @@
 {% extends "base.html" %}
 {% block title %}登录 · 智能宠物店管理系统{% endblock %}
 {% block body %}
-<div class="card" style="max-width:380px;margin:60px auto;">
-  <h1>登录</h1>
+<div class="card" style="max-width:400px;margin:64px auto;padding:26px 26px 20px;">
+  <h1 style="margin-bottom:4px;">登录</h1>
+  <p class="sub" style="margin:0 0 18px;">智能宠物店管理系统</p>
   <form method="post">
     <p><input name="username" placeholder="用户名" style="width:100%" required></p>
     <p><input name="password" type="password" placeholder="密码" style="width:100%" required></p>
-    <p><button type="submit" style="width:100%">登录</button></p>
+    <p style="margin-bottom:18px;"><button type="submit" style="width:100%;padding:9px 14px;">登录</button></p>
   </form>
-  <p class="muted">店长：admin / admin123<br>
-     店员：staff01 / staff123（李店员）<br>
-     店员：staff02 / staff123（王店员）</p>
-  <p class="muted">两名店员各自有独立的账号：预约的「接待店员」与订单的「开单店员」都记录在数据库里，切换账号可以核对各自的数据。</p>
+  <div style="border-top:1px solid var(--line);padding-top:12px;">
+    <p class="muted" style="margin:4px 0;"><b>店长</b>　admin / admin123</p>
+    <p class="muted" style="margin:4px 0;"><b>店员</b>　staff01 / staff123（李店员）</p>
+    <p class="muted" style="margin:4px 0;"><b>店员</b>　staff02 / staff123（王店员）</p>
+  </div>
 </div>
 {% endblock %}

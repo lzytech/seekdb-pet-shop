@@ -1,11 +1,14 @@
 {% extends "base.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block body %}
+{% set pills = {'在售':'ok','已预订':'warn','已售出':'muted',
+                '待支付':'warn','已支付':'ok','已取消':'muted',
+                '待确认':'warn','已确认':'info','已完成':'ok'} %}
 <h1>{{ title }}</h1>
 
 {% if table == 'pet' %}
-<form class="row" method="get" style="margin-bottom:12px;">
-  <input name="keyword" placeholder="名称 / 品种 / 体型（如「大型犬」）" value="{{ request.args.get('keyword','') }}" style="min-width:240px">
+<form class="toolbar" method="get">
+  <input name="keyword" placeholder="名称 / 品种 / 体型（如「大型犬」）" value="{{ request.args.get('keyword','') }}" style="min-width:250px">
   <select name="species">
     <option value="">全部物种</option>
     <option value="犬" {% if request.args.get('species')=='犬' %}selected{% endif %}>犬</option>
@@ -27,10 +30,10 @@
   <button class="ghost" type="submit">查询</button>
   {% if user.role == 'admin' %}<a class="btn" href="{{ url_for('pet_new') }}">+ 录入宠物</a>{% endif %}
   <a class="btn ghost" href="{{ url_for('search') }}?target=pet">语义检索</a>
-  <span class="muted">共 {{ rows|length }} 只（这里只列门店待售宠物，客户自己的宠物在「会员宠物」）</span>
+  <span class="muted">共 {{ rows|length }} 只</span>
 </form>
 {% elif table == 'goods' %}
-<form class="row" method="get" style="margin-bottom:12px;">
+<form class="toolbar" method="get">
   <input name="keyword" placeholder="商品名称" value="{{ request.args.get('keyword','') }}">
   <select name="category">
     <option value="">全部品类</option>
@@ -42,30 +45,32 @@
   <span class="muted">共 {{ rows|length }} 种</span>
 </form>
 {% elif table == 'member_pet' %}
-<form class="row" method="get" style="margin-bottom:12px;">
+<form class="toolbar" method="get">
   <input name="customer_id" type="number" placeholder="按客户编号筛选" value="{{ request.args.get('customer_id','') }}">
   <button class="ghost" type="submit">筛选</button>
   <a class="btn" href="{{ url_for('member_pet_new') }}">+ 登记会员宠物</a>
-  <span class="muted">共 {{ rows|length }} 只；会员宠物有主人、不售卖，只有它们能做洗澡/美容/寄养预约</span>
+  <span class="muted">共 {{ rows|length }} 只</span>
 </form>
+<p class="sub">这里登记的是客户自己养的宠物，只接受洗澡 / 美容 / 寄养预约，不作为商品售卖。</p>
 {% elif table == 'customer' %}
-<div class="row" style="margin-bottom:12px;">
+<div class="toolbar">
   <a class="btn" href="{{ url_for('customer_new') }}">+ 登记客户</a>
   <a class="btn ghost" href="{{ url_for('points') }}">积分兑换</a>
-  <span class="muted">统一会员制，办卡免费；消费 1 元 = 10 积分，500 积分兑换 1 包猫条。店员账号读的是脱敏视图 v_customer_public，手机号中间四位被隐藏。共 {{ rows|length }} 位</span>
+  <span class="muted">共 {{ rows|length }} 位</span>
 </div>
 {% elif table == 'appointment' %}
-<div class="row" style="margin-bottom:12px;">
+<div class="toolbar">
   <a class="btn" href="{{ url_for('appointment_new') }}">+ 创建预约</a>
-  <span class="muted">共 {{ rows|length }} 条；状态流转：待确认 → 已确认 → 已完成，任一阶段可取消（店长和店员都能改）</span>
+  <span class="muted">共 {{ rows|length }} 条</span>
 </div>
 {% elif table == 'order' %}
-<div class="row" style="margin-bottom:12px;">
+<div class="toolbar">
   <a class="btn" href="{{ url_for('order_new') }}">+ 新建订单</a>
-  <span class="muted">共 {{ rows|length }} 条，全部显示（不截断）</span>
+  <span class="muted">共 {{ rows|length }} 条，全部显示</span>
 </div>
 {% endif %}
 
+<div class="tbl">
 <table>
   <tr>
     {% for col in columns %}<th>{{ col[1] }}</th>{% endfor %}
@@ -73,7 +78,16 @@
   </tr>
   {% for r in rows %}
   <tr>
-    {% for col in columns %}<td>{{ r[col[0]] if r[col[0]] is not none else '-' }}</td>{% endfor %}
+    {% for col in columns %}
+    {% set v = r[col[0]] %}
+    <td>
+      {% if col[0] == 'status' %}
+        <span class="pill {{ pills.get(v,'muted') }}">{{ v }}</span>
+      {% else %}
+        {{ v if v is not none else '-' }}
+      {% endif %}
+    </td>
+    {% endfor %}
     {% if table == 'pet' %}
     <td>
       <form class="inline" method="post" action="{{ url_for('pet_status', pid=r.pet_id) }}">
@@ -97,7 +111,7 @@
             onsubmit="return confirm('确认删除该商品？')">
         <button class="danger" type="submit">删除</button>
       </form>
-      {% else %}<span class="muted">无删除权限</span>{% endif %}
+      {% else %}<span class="muted">商品由店长维护</span>{% endif %}
     </td>
     {% elif table == 'customer' %}
     <td>
@@ -107,7 +121,7 @@
             onsubmit="return confirm('确认删除该客户？')">
         <button class="danger" type="submit">删除</button>
       </form>
-      {% else %}<span class="muted">无删除权限</span>{% endif %}
+      {% endif %}
     </td>
     {% elif table == 'appointment' %}
     <td>
@@ -132,5 +146,6 @@
   </tr>
   {% endfor %}
 </table>
+</div>
 {% if not rows %}<p class="muted">暂无数据</p>{% endif %}
 {% endblock %}

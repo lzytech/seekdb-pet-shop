@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}以图搜宠物{% endblock %}
 {% block body %}
-<h1>以图搜宠物（SeekDB 图像向量检索）</h1>
+<h1>以图搜宠物</h1>
 
 <div class="card">
   <form method="post" enctype="multipart/form-data">
@@ -56,7 +56,8 @@
 
 {% if rows is not none %}
   {% if rows %}
-  <h1 style="font-size:16px">相似宠物 Top {{ rows|length }}</h1>
+  <h1 class="sec">相似宠物 Top {{ rows|length }}</h1>
+  <div class="tbl">
   <table>
     <tr><th>相似度</th><th>门店图片</th><th>编号</th><th>名称</th><th>物种</th><th>品种</th>
         <th>月龄</th><th>价格</th><th>状态</th><th>图像距离</th></tr>
@@ -76,6 +77,7 @@
     </tr>
     {% endfor %}
   </table>
+  </div>
   {% else %}
   <div class="card">库里没有满足筛选条件的相似宠物，请放宽物种/状态/预算条件，或换一张更清晰的正面照片。</div>
   {% endif %}

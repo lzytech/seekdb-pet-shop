@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}智能检索{% endblock %}
 {% block body %}
-<h1>SeekDB 智能检索 / 问答</h1>
+<h1>智能检索与问答</h1>
 <p class="muted">同一条 SQL 内完成：HNSW 向量召回（语义）+ BM25 全文召回（关键词）+ 结构化过滤（状态/品类/价格），
 两路结果按主键合并后输出可解释的混合分数。</p>
 
@@ -34,7 +34,7 @@
 {% if result %}
   {% if result.answer %}
   <div class="card">
-    <h1 style="font-size:16px;">智能问答结果</h1>
+    <h1 class="sec">智能问答结果</h1>
     <pre class="answer">{{ result.answer }}</pre>
     <p class="muted">数据来源：{{ result.sources|length }} 条业务记录
       {% for s in result.sources[:6] %}<span class="tag">{{ s.table }}#{{ s.id }} {{ s.name }}</span>{% endfor %}
@@ -43,6 +43,7 @@
   {% endif %}
 
   {% if result.rows %}
+  <div class="tbl">
   <table>
     <tr><th>编号</th><th>名称</th><th>关键属性</th><th>价格</th><th>混合分</th><th>向量距离</th><th>BM25</th></tr>
     {% for r in result.rows %}
@@ -60,6 +61,7 @@
     </tr>
     {% endfor %}
   </table>
+  </div>
   {% else %}
   <p class="muted">没有匹配结果</p>
   {% endif %}
